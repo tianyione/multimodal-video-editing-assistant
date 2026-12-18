@@ -22,7 +22,7 @@ from backend.app.services.index_pipeline import build_clip_indices
 from backend.app.services.search_pipeline import search_project
 
 
-def load_stage1_project(output_root: Path) -> Project:
+def load_stage1_project() -> Project:
     manifest = json.loads((ROOT / "data/real_samples/stage1_manifest.json").read_text(encoding="utf-8"))
     videos = []
     for item in manifest["items"]:
@@ -43,7 +43,7 @@ def load_stage1_project(output_root: Path) -> Project:
 def run(output_root: Path) -> dict:
     started = time.perf_counter()
     provider = build_clip_provider()
-    project = load_stage1_project(output_root)
+    project = load_stage1_project()
     reports = []
     for video in project.videos:
         frame_shots = [shot for shot in video.shots if shot.representative_frame]
@@ -105,3 +105,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
