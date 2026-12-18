@@ -42,7 +42,7 @@ class ClipEmbeddingProvider:
     未启用 CLIP 的开发环境中继续运行已有感知链路。
     """
 
-    model_name: str = "ViT-B-32"
+    model_name: str = "ViT-B-32-quickgelu"
     pretrained: str = "openai"
     device: str | None = None
     batch_size: int = 8
@@ -152,7 +152,7 @@ def build_clip_provider() -> ClipEmbeddingProvider:
     """根据环境变量构造 CLIP 提供器，模型仍在第一次编码时加载。"""
 
     return ClipEmbeddingProvider(
-        model_name=os.getenv("VIDEO_ASSISTANT_CLIP_MODEL", "ViT-B-32"),
+        model_name=os.getenv("VIDEO_ASSISTANT_CLIP_MODEL", "ViT-B-32-quickgelu"),
         pretrained=os.getenv("VIDEO_ASSISTANT_CLIP_PRETRAINED", "openai"),
         device=os.getenv("VIDEO_ASSISTANT_CLIP_DEVICE", "cpu"),
         batch_size=max(1, int(os.getenv("VIDEO_ASSISTANT_CLIP_BATCH_SIZE", "8"))),

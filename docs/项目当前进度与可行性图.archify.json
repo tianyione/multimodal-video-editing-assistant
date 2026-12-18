@@ -1,0 +1,342 @@
+{
+  "schema_version": 1,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "项目当前进度与可行性",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1000,
+      1000
+    ],
+    "views": [
+      {
+        "id": "progressv2",
+        "label": "两日完成",
+        "focus": [
+          "baselinev2",
+          "perceptionv2",
+          "clipv2",
+          "retrievalv2",
+          "editv2",
+          "uiv2",
+          "testsv2"
+        ],
+        "note": "查看这两天已经落地的代码、权重、分支和测试证据。"
+      },
+      {
+        "id": "feasibilityv2",
+        "label": "主链可行性",
+        "focus": [
+          "baselinev2",
+          "perceptionv2",
+          "clipv2",
+          "retrievalv2",
+          "editv2",
+          "uiv2",
+          "verdictv2"
+        ],
+        "note": "沿主链查看系统能否继续形成可演示闭环。"
+      },
+      {
+        "id": "gapsv2",
+        "label": "当前缺口",
+        "focus": [
+          "clipv2",
+          "cloudv2",
+          "metricsv2",
+          "data40v2",
+          "uiv2",
+          "verdictv2"
+        ],
+        "note": "查看指标、数据、云端视觉和 WebUI 仍需补齐的部分。"
+      }
+    ]
+  },
+  "lanes": [
+    {
+      "id": "controlv2",
+      "label": "版本与结论"
+    },
+    {
+      "id": "pipelinev2",
+      "label": "系统主链"
+    },
+    {
+      "id": "productv2",
+      "label": "交互产品"
+    },
+    {
+      "id": "evidencev2",
+      "label": "工程证据"
+    },
+    {
+      "id": "dependencyv2",
+      "label": "外部依赖"
+    }
+  ],
+  "phases": [
+    {
+      "id": "baseline_phasev2",
+      "label": "基线锁定",
+      "fromCol": 0,
+      "toCol": 0,
+      "variant": "security"
+    },
+    {
+      "id": "perception_phasev2",
+      "label": "感知",
+      "fromCol": 1,
+      "toCol": 1
+    },
+    {
+      "id": "representation_phasev2",
+      "label": "表示与检索",
+      "fromCol": 2,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "execution_phasev2",
+      "label": "脚本与交互",
+      "fromCol": 4,
+      "toCol": 5,
+      "variant": "dashed"
+    }
+  ],
+  "groups": [
+    {
+      "id": "stage2_groupv2",
+      "label": "阶段 2 已提交",
+      "lane": "pipelinev2",
+      "fromCol": 2,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "evidence_groupv2",
+      "label": "已记录的证据",
+      "lane": "evidencev2",
+      "fromCol": 0,
+      "toCol": 3,
+      "variant": "dashed"
+    },
+    {
+      "id": "gap_groupv2",
+      "label": "待补实测与联调",
+      "lane": "dependencyv2",
+      "fromCol": 2,
+      "toCol": 5,
+      "variant": "security"
+    }
+  ],
+  "mainPath": [
+    "baselinev2",
+    "perceptionv2",
+    "clipv2",
+    "retrievalv2",
+    "editv2",
+    "uiv2"
+  ],
+  "nodes": [
+    {
+      "id": "baselinev2",
+      "lane": "controlv2",
+      "col": 0,
+      "type": "security",
+      "label": "基线",
+      "sublabel": "f21ce58",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "perceptionv2",
+      "lane": "pipelinev2",
+      "col": 1,
+      "type": "backend",
+      "label": "感知",
+      "sublabel": "已接入",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "clipv2",
+      "lane": "pipelinev2",
+      "col": 2,
+      "type": "backend",
+      "label": "CLIP",
+      "sublabel": "权重已跑通",
+      "width": 52,
+      "height": 44,
+      "tag": "5.6s/6"
+    },
+    {
+      "id": "retrievalv2",
+      "lane": "pipelinev2",
+      "col": 3,
+      "type": "backend",
+      "label": "检索",
+      "sublabel": "已接入",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "editv2",
+      "lane": "pipelinev2",
+      "col": 4,
+      "type": "backend",
+      "label": "脚本",
+      "sublabel": "已有",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "uiv2",
+      "lane": "productv2",
+      "col": 5,
+      "type": "frontend",
+      "label": "WebUI",
+      "sublabel": "待联调",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "samplesv2",
+      "lane": "evidencev2",
+      "col": 1,
+      "type": "external",
+      "label": "样本",
+      "sublabel": "6+2",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "testsv2",
+      "lane": "evidencev2",
+      "col": 0,
+      "type": "database",
+      "label": "测试",
+      "sublabel": "26 passed",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "metricsv2",
+      "lane": "evidencev2",
+      "col": 4,
+      "type": "database",
+      "label": "指标",
+      "sublabel": "指标待测",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "cloudv2",
+      "lane": "dependencyv2",
+      "col": 2,
+      "type": "cloud",
+      "label": "云端视觉",
+      "sublabel": "API 未配置",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "data40v2",
+      "lane": "evidencev2",
+      "col": 5,
+      "type": "external",
+      "label": "开发集",
+      "sublabel": "标注待补",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "verdictv2",
+      "lane": "controlv2",
+      "col": 5,
+      "type": "external",
+      "label": "结论",
+      "sublabel": "主链可行",
+      "width": 52,
+      "height": 44
+    }
+  ],
+  "edges": [
+    {
+      "id": "baseline-perceptionv2",
+      "from": "baselinev2",
+      "to": "perceptionv2",
+      "variant": "security",
+      "role": "main"
+    },
+    {
+      "id": "perception-clipv2",
+      "from": "perceptionv2",
+      "to": "clipv2",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "clip-retrievalv2",
+      "from": "clipv2",
+      "to": "retrievalv2",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "retrieval-editv2",
+      "from": "retrievalv2",
+      "to": "editv2",
+      "variant": "default",
+      "role": "main",
+      "route": "outside-right"
+    },
+    {
+      "id": "edit-uiv2",
+      "from": "editv2",
+      "to": "uiv2",
+      "variant": "default",
+      "role": "main"
+    },
+    {
+      "id": "cloud-clipv2",
+      "from": "cloudv2",
+      "to": "clipv2",
+      "label": "依赖",
+      "variant": "security",
+      "role": "branch",
+      "route": "auto"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "这两天已经落地",
+      "items": [
+        "公共仓库完成脱敏并重建历史",
+        "阶段 1 基线、阶段 2 分支和 release 基线已固定",
+        "OpenCLIP 权重已下载并完成 SHA-256 校验",
+        "6 段样本完成真实 CLIP 编码、双索引和 4 条开发查询",
+        "26 项测试通过"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "当前仍需实测",
+      "items": [
+        "6 段样本仍是工程开发样本，不能填写 Top-5",
+        "中文和噪声 ASR、40 段开发集和人工标注仍未完成",
+        "Edit Script 到完整成片和五区 WebUI 仍需联调"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "可行性结论",
+      "items": [
+        "媒体感知、CLIP 表示、FAISS 检索和权重配置已经可以继续开发",
+        "系统主链大致可行，当前瓶颈转移到数据、指标、云端视觉和产品化联调",
+        "真实 CLIP 运行成功不等于论文指标已达标"
+      ]
+    }
+  ]
+}

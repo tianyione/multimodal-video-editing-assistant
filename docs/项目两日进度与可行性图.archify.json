@@ -1,0 +1,340 @@
+{
+  "schema_version": 1,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "两日进度与项目可行性",
+    "locale": "zh-CN",
+    "quality_profile": "showcase",
+    "viewBox": [
+      1000,
+      1000
+    ],
+    "views": [
+      {
+        "id": "progress",
+        "label": "两日完成",
+        "focus": [
+          "baseline",
+          "perception",
+          "clip",
+          "retrieval",
+          "edit",
+          "ui",
+          "tests"
+        ],
+        "note": "查看这两天已经落地的代码、分支和测试证据。"
+      },
+      {
+        "id": "feasibility",
+        "label": "主链可行性",
+        "focus": [
+          "baseline",
+          "perception",
+          "clip",
+          "retrieval",
+          "edit",
+          "ui",
+          "verdict"
+        ],
+        "note": "沿主链查看系统能否继续形成可演示闭环。"
+      },
+      {
+        "id": "gaps",
+        "label": "当前缺口",
+        "focus": [
+          "clip",
+          "cloud",
+          "metrics",
+          "data40",
+          "ui",
+          "verdict"
+        ],
+        "note": "查看真实模型、数据和产品化联调仍需补齐的部分。"
+      }
+    ]
+  },
+  "lanes": [
+    {
+      "id": "control",
+      "label": "版本与结论"
+    },
+    {
+      "id": "pipeline",
+      "label": "系统主链"
+    },
+    {
+      "id": "product",
+      "label": "交互产品"
+    },
+    {
+      "id": "evidence",
+      "label": "工程证据"
+    },
+    {
+      "id": "dependency",
+      "label": "外部依赖"
+    }
+  ],
+  "phases": [
+    {
+      "id": "baseline_phase",
+      "label": "基线锁定",
+      "fromCol": 0,
+      "toCol": 0,
+      "variant": "security"
+    },
+    {
+      "id": "perception_phase",
+      "label": "感知",
+      "fromCol": 1,
+      "toCol": 1
+    },
+    {
+      "id": "representation_phase",
+      "label": "表示与检索",
+      "fromCol": 2,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "execution_phase",
+      "label": "脚本与交互",
+      "fromCol": 4,
+      "toCol": 5,
+      "variant": "dashed"
+    }
+  ],
+  "groups": [
+    {
+      "id": "stage2_group",
+      "label": "阶段 2 已提交",
+      "lane": "pipeline",
+      "fromCol": 2,
+      "toCol": 3,
+      "variant": "emphasis"
+    },
+    {
+      "id": "evidence_group",
+      "label": "已记录的证据",
+      "lane": "evidence",
+      "fromCol": 0,
+      "toCol": 3,
+      "variant": "dashed"
+    },
+    {
+      "id": "gap_group",
+      "label": "待补实测与联调",
+      "lane": "dependency",
+      "fromCol": 2,
+      "toCol": 5,
+      "variant": "security"
+    }
+  ],
+  "mainPath": [
+    "baseline",
+    "perception",
+    "clip",
+    "retrieval",
+    "edit",
+    "ui"
+  ],
+  "nodes": [
+    {
+      "id": "baseline",
+      "lane": "control",
+      "col": 0,
+      "type": "security",
+      "label": "基线",
+      "sublabel": "f21ce58",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "perception",
+      "lane": "pipeline",
+      "col": 1,
+      "type": "backend",
+      "label": "感知",
+      "sublabel": "已接入",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "clip",
+      "lane": "pipeline",
+      "col": 2,
+      "type": "backend",
+      "label": "CLIP",
+      "sublabel": "阶段2",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "retrieval",
+      "lane": "pipeline",
+      "col": 3,
+      "type": "backend",
+      "label": "检索",
+      "sublabel": "已接入",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "edit",
+      "lane": "pipeline",
+      "col": 4,
+      "type": "backend",
+      "label": "脚本",
+      "sublabel": "已有",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "ui",
+      "lane": "product",
+      "col": 5,
+      "type": "frontend",
+      "label": "WebUI",
+      "sublabel": "待联调",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "samples",
+      "lane": "evidence",
+      "col": 1,
+      "type": "external",
+      "label": "样本",
+      "sublabel": "6+2",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "tests",
+      "lane": "evidence",
+      "col": 0,
+      "type": "database",
+      "label": "测试",
+      "sublabel": "26通过",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "metrics",
+      "lane": "evidence",
+      "col": 4,
+      "type": "database",
+      "label": "指标",
+      "sublabel": "待测",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "cloud",
+      "lane": "dependency",
+      "col": 2,
+      "type": "cloud",
+      "label": "模型",
+      "sublabel": "权重/API",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "data40",
+      "lane": "evidence",
+      "col": 5,
+      "type": "external",
+      "label": "开发集",
+      "sublabel": "待补",
+      "width": 52,
+      "height": 44
+    },
+    {
+      "id": "verdict",
+      "lane": "control",
+      "col": 5,
+      "type": "external",
+      "label": "结论",
+      "sublabel": "可继续",
+      "width": 52,
+      "height": 44
+    }
+  ],
+  "edges": [
+    {
+      "id": "baseline-perception",
+      "from": "baseline",
+      "to": "perception",
+      "variant": "security",
+      "role": "main"
+    },
+    {
+      "id": "perception-clip",
+      "from": "perception",
+      "to": "clip",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "clip-retrieval",
+      "from": "clip",
+      "to": "retrieval",
+      "variant": "emphasis",
+      "role": "main"
+    },
+    {
+      "id": "retrieval-edit",
+      "from": "retrieval",
+      "to": "edit",
+      "variant": "default",
+      "role": "main",
+      "route": "outside-right"
+    },
+    {
+      "id": "edit-ui",
+      "from": "edit",
+      "to": "ui",
+      "variant": "default",
+      "role": "main"
+    },
+    {
+      "id": "cloud-clip",
+      "from": "cloud",
+      "to": "clip",
+      "label": "依赖",
+      "variant": "security",
+      "role": "branch",
+      "route": "auto"
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "这两天已经落地",
+      "items": [
+        "公共仓库完成脱敏并重建历史",
+        "阶段 1 基线和阶段 2 分支已固定",
+        "CLIP 适配器、双 FAISS 索引和自适应融合检索已提交",
+        "26 项测试通过"
+      ]
+    },
+    {
+      "dot": "amber",
+      "title": "当前仍需实测",
+      "items": [
+        "OpenCLIP 预训练权重需要完成大陆网络环境下的下载",
+        "真实 CLIP 小样本查询报告尚未形成",
+        "中文和噪声 ASR、Top-5 与论文指标尚未测量"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "可行性结论",
+      "items": [
+        "工程主链已经具备继续开发条件",
+        "核心风险集中在真实模型运行、数据标注和 WebUI 联调",
+        "当前适合进入真实 CLIP 小样本验证，不适合直接宣称论文指标达标"
+      ]
+    }
+  ]
+}

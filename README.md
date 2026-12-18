@@ -29,6 +29,7 @@
 - 另完成 2 段带音频视频的隔离环境 Faster-Whisper 验证。
 - Edit Script 五类静态校验和 FFmpeg 参数编译链路已具备。
 - 阶段 2 已加入 OpenCLIP 图像/文本向量、双 FAISS 索引和按视频类型自适应融合检索。
+- 已用本地 OpenAI ViT-B/32 权重完成 6 段样本的真实 CLIP 编码、512 维索引落盘和 4 条开发查询验证。
 - 当前测试为 `26 passed`。
 - 阶段 2 的正式 CLIP 运行需要设置 `VIDEO_ASSISTANT_ENABLE_CLIP=1`，模型权重只保存在本机缓存。
 - 云端视觉接口、完整自然语言剪辑指令、正式五区 WebUI 和论文级指标实验仍在后续阶段。
@@ -42,6 +43,16 @@ python -m pytest -q backend/tests
 python -m compileall -q backend scripts
 python scripts/run_stage1_real_perception.py
 $env:VIDEO_ASSISTANT_ENABLE_CLIP = "1"
+python scripts/run_stage2_clip_retrieval.py
+```
+
+大陆网络环境下可以先用分段镜像下载脚本获取 OpenAI ViT-B/32 权重。脚本默认使用 `hf-mirror.com`，并发分段下载后校验官方 SHA-256，权重保存到被 `.gitignore` 排除的 `models/clip/`。
+
+```powershell
+python scripts/download_clip_weights.py --workers 8
+$env:VIDEO_ASSISTANT_CLIP_PRETRAINED = (Resolve-Path models/clip/ViT-B-32.pt).Path
+$env:VIDEO_ASSISTANT_ENABLE_CLIP = "1"
+$env:VIDEO_ASSISTANT_CLIP_DEVICE = "cpu"
 python scripts/run_stage2_clip_retrieval.py
 ```
 

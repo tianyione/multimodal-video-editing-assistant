@@ -6,6 +6,7 @@ data/cache/
 data/projects/
 *.log
 .env
+models/
 
 # 本地素材、媒体和导出的帧不上传到公共仓库
 data/**/*.mp4

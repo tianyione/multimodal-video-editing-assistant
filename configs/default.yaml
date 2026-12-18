@@ -12,7 +12,7 @@ models:
   speech_recognition: "faster-whisper"
   speech_environment: "video-assistant-asr"
   visual_embedding: "clip"
-  clip_model: "ViT-B-32"
+  clip_model: "ViT-B-32-quickgelu"
   clip_pretrained: "openai"
   clip_device: "cpu"
   index: "faiss"
