@@ -1,0 +1,38 @@
+[
+  {
+    "source": "D:\\memory\\2026-11-17-17-04-53\\smart_edit_agent_demo\\assets\\analyzed\\C01.mp4",
+    "license_reference": "D:\\memory\\2026-11-17-17-04-53\\smart_edit_agent_demo\\assets\\raw\\manifest.json",
+    "duration_seconds": 12.44,
+    "resolution": "1280x720",
+    "transnet_count": 1,
+    "pyscenedetect_count": 0,
+    "shot_count": 1,
+    "has_audio": false,
+    "index": "data\\baseline\\real_demo\\C01\\frames.faiss",
+    "elapsed_seconds": 5.477
+  },
+  {
+    "source": "D:\\memory\\2026-11-17-17-04-53\\smart_edit_agent_demo\\assets\\analyzed\\C06.mp4",
+    "license_reference": "D:\\memory\\2026-11-17-17-04-53\\smart_edit_agent_demo\\assets\\raw\\manifest.json",
+    "duration_seconds": 28.12,
+    "resolution": "1280x720",
+    "transnet_count": 1,
+    "pyscenedetect_count": 0,
+    "shot_count": 1,
+    "has_audio": false,
+    "index": "data\\baseline\\real_demo\\C06\\frames.faiss",
+    "elapsed_seconds": 9.598
+  },
+  {
+    "source": "D:\\memory\\2026-11-17-17-04-53\\smart_edit_agent_demo\\assets\\analyzed\\C14.mp4",
+    "license_reference": "D:\\memory\\2026-11-17-17-04-53\\smart_edit_agent_demo\\assets\\raw\\manifest.json",
+    "duration_seconds": 44.0,
+    "resolution": "1280x720",
+    "transnet_count": 1,
+    "pyscenedetect_count": 0,
+    "shot_count": 1,
+    "has_audio": false,
+    "index": "data\\baseline\\real_demo\\C14\\frames.faiss",
+    "elapsed_seconds": 13.0
+  }
+]

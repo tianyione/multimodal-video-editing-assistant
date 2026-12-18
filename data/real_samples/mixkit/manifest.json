@@ -1,0 +1,63 @@
+{
+  "source": "Mixkit",
+  "license_page": "https://mixkit.co/license/",
+  "retrieved_at": "2026-12-18",
+  "notice": "这些文件只用于工程开发样本，不属于论文100段测试集。",
+  "items": [
+    {
+      "id": "mixkit_interview_job_6052",
+      "category": "interview",
+      "title": "Man applying for a job in person",
+      "page_url": "https://mixkit.co/free-stock-video/man-applying-for-a-job-in-person-6052/",
+      "download_url": "https://assets.mixkit.co/videos/6052/6052-720.mp4",
+      "license_url": "https://mixkit.co/license/#videoFree",
+      "local_path": "data/real_samples/mixkit/mixkit_interview_job_6052.mp4",
+      "retrieved_at": "2026-12-18",
+      "license_note": "页面标注 Stock Video Free License。使用前应打开许可证页复核当前条款。",
+      "size_bytes": 6157025
+    },
+    {
+      "id": "mixkit_interview_office_5660",
+      "category": "interview",
+      "title": "Stylish woman interviews job candidate in office",
+      "page_url": "https://mixkit.co/free-stock-video/stylish-woman-interviews-job-candidate-in-office-5660/",
+      "download_url": "https://assets.mixkit.co/videos/5660/5660-720.mp4",
+      "license_url": "https://mixkit.co/license/#videoFree",
+      "local_path": "data/real_samples/mixkit/mixkit_interview_office_5660.mp4",
+      "retrieved_at": "2026-12-18",
+      "license_note": "页面标注 Stock Video Free License。使用前应打开许可证页复核当前条款。",
+      "size_bytes": 4750382
+    },
+    {
+      "id": "mixkit_waterfall_forest_2213",
+      "category": "scenery",
+      "title": "Waterfall in forest",
+      "page_url": "https://mixkit.co/free-stock-video/waterfall-in-forest-2213/",
+      "download_url": "https://assets.mixkit.co/videos/2213/2213-720.mp4",
+      "license_url": "https://mixkit.co/license/#videoFree",
+      "local_path": "data/real_samples/mixkit/mixkit_waterfall_forest_2213.mp4",
+      "retrieved_at": "2026-12-18",
+      "license_note": "页面标注 Stock Video Free License。使用前应打开许可证页复核当前条款。",
+      "size_bytes": 4811654
+    },
+    {
+      "id": "mixkit_sunset_beach_2168",
+      "category": "scenery",
+      "title": "Bright orange sunset on beach",
+      "page_url": "https://mixkit.co/free-stock-video/bright-orange-sunset-on-beach-2168/",
+      "download_url": "https://assets.mixkit.co/videos/2168/2168-720.mp4",
+      "license_url": "https://mixkit.co/license/#videoFree",
+      "local_path": "data/real_samples/mixkit/mixkit_sunset_beach_2168.mp4",
+      "retrieved_at": "2026-12-18",
+      "license_note": "页面标注 Stock Video Free License。使用前应打开许可证页复核当前条款。",
+      "size_bytes": 4173392
+    }
+  ],
+  "verification": {
+    "verified_at": "2026-12-18",
+    "page_status": 200,
+    "media_status": 200,
+    "license_status": 200,
+    "media_type": "video/mp4"
+  }
+}

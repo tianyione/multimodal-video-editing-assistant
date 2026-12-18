@@ -1,0 +1,11 @@
+name: video-assistant-asr
+channels:
+  - defaults
+dependencies:
+  - python=3.9
+  - pip
+  - pip:
+      - setuptools<81
+      - faster-whisper==1.2.1
+      - ctranslate2==4.5.0
+

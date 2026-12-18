@@ -1,0 +1,28 @@
+[
+  {
+    "shot_id": "shot_0001",
+    "start_seconds": 0.0,
+    "end_seconds": 3.0,
+    "transition_type": "start",
+    "representative_frame": "data\\baseline\\results\\scenery_01\\frames\\shot_0001.jpg",
+    "description": null,
+    "transcript": null,
+    "metadata": {
+      "frame_index": 0,
+      "sharpness_laplacian_variance": 0.0
+    }
+  },
+  {
+    "shot_id": "shot_0002",
+    "start_seconds": 3.0,
+    "end_seconds": 6.0,
+    "transition_type": "detected_boundary",
+    "representative_frame": "data\\baseline\\results\\scenery_01\\frames\\shot_0002.jpg",
+    "description": null,
+    "transcript": null,
+    "metadata": {
+      "frame_index": 75,
+      "sharpness_laplacian_variance": 0.0
+    }
+  }
+]

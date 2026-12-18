@@ -1,0 +1,56 @@
+# 基于多模态理解和 WebUI 的音视频剪辑智能助手
+
+本项目面向口播、访谈和风景视频，提供素材归一化、镜头切分、关键帧提取、字幕处理、镜头检索、Edit Script 校验和 FFmpeg 导出能力。
+
+## 项目主链
+
+```text
+上传视频 → 格式归一化 → 镜头切分 → 关键帧与语音识别
+→ 画面描述和特征提取 → 镜头索引 → 自然语言检索
+→ Edit Script → 静态校验 → FFmpeg 渲染 → 导出成片
+```
+
+## 目录说明
+
+| 目录或文件 | 作用 |
+|---|---|
+| `backend/` | FastAPI、领域模型、感知服务、脚本校验和渲染编译 |
+| `frontend/` | Vue3 最小联调页面 |
+| `configs/` | 默认配置和隔离 ASR 环境定义 |
+| `data/` | 脱敏后的工程结果和实验记录，原始媒体不提交 |
+| `docs/` | 阶段记录、方案说明和工作流图 |
+| `scripts/` | 环境检查、基线运行和阶段实验入口 |
+| `需求规格说明书.md` | 系统需求和验收口径 |
+
+## 当前阶段
+
+- 已完成 FFmpeg 归一化、TransNet V2、PySceneDetect、代表帧提取和 FAISS 工程索引。
+- 已完成 6 段真实画面样本验证。
+- 另完成 2 段带音频视频的隔离环境 Faster-Whisper 验证。
+- Edit Script 五类静态校验和 FFmpeg 参数编译链路已具备。
+- 当前测试为 `22 passed`。
+- CLIP 正式特征、云端视觉接口、完整自然语言检索、正式五区 WebUI 和论文级指标实验仍在后续阶段。
+
+## 快速检查
+
+```powershell
+python scripts/check_skeleton.py
+python scripts/check_environment.py
+python -m pytest -q backend/tests
+python -m compileall -q backend scripts
+python scripts/run_stage1_real_perception.py
+```
+
+阶段一记录见 `docs/阶段1真实感知实测记录-20261218.md`。
+
+## 工作流图
+
+- `docs/当前项目工作流与缺口.png`
+- `docs/当前项目工作流与缺口.svg`
+- `docs/当前项目工作流与缺口说明.md`
+
+图中用颜色区分已有工程证据、部分完成项和当前缺口。阶段 0 和阶段 1 结果用于工程验证，不能直接填写论文目标指标。
+
+## 仓库同步边界
+
+仓库只保留源码、测试、配置模板、文档和脱敏后的 JSON 结果。原始视频、音频、缓存、抽取帧、环境密钥和本机配置由 `.gitignore` 排除。

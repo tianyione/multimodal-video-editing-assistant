@@ -1,0 +1,18 @@
+[
+  {
+    "shot_id": "shot_0001",
+    "start_seconds": 0.0,
+    "end_seconds": 19.686,
+    "transition_type": "start",
+    "representative_frame": "data\\real_samples\\results\\mixkit_interview_job_6052\\frames\\shot_0001.jpg",
+    "description": "室内求职面试，男子手持文件，桌旁有郁金香",
+    "transcript": null,
+    "metadata": {
+      "frame_index": 0,
+      "sharpness_laplacian_variance": 161.577,
+      "visual_provider": "assistant_review",
+      "visual_confidence": 0.6,
+      "visual_review_note": "本地开发复核结果，未调用云端视觉 API"
+    }
+  }
+]

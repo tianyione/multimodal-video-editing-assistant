@@ -1,0 +1,24 @@
+{
+  "id": "wikimedia_wikipedia20_darya_avner",
+  "category": "interview",
+  "source_path": "data/real_samples/audio_sources/Wikipedia_20_Darya_Avner.webm",
+  "source_sha256": "6b3bf3f7f5e85447357528d596e549b277d36d590e93c2d1f5391c8df813bb12",
+  "source_type": "wikimedia_commons_cc_by_sa_3_0",
+  "source_page": "https://commons.wikimedia.org/wiki/File:Wikipedia_20_-_Darya_%26_Avner.webm",
+  "license": "https://creativecommons.org/licenses/by-sa/3.0/",
+  "duration_seconds": 15.04,
+  "has_audio": true,
+  "audio_codec": "aac",
+  "audio_sample_rate": "16000",
+  "audio_channels": 2,
+  "data_role": "engineering_audio_sample_stage1",
+  "target_evaluation_status": "not_evaluated",
+  "artifacts": {
+    "normalized": "data/real_samples/stage1_results/audio_samples/wikimedia_wikipedia20_darya_avner/normalized.mp4",
+    "transcript": "data/real_samples/stage1_results/audio_samples/wikimedia_wikipedia20_darya_avner/asr/transcript.json",
+    "subtitle": "data/real_samples/stage1_results/audio_samples/wikimedia_wikipedia20_darya_avner/asr/subtitle.srt"
+  },
+  "asr_status": "success_isolated_environment",
+  "segments": 8,
+  "elapsed_seconds": 8.194
+}

@@ -1,0 +1,367 @@
+"""FastAPI 最小业务接口。
+
+媒体长任务仍由脚本和任务队列承载，当前接口先提供健康状态、Edit Script
+校验和单片段裁剪，便于前端联调和后续扩展。
+"""
+
+from dataclasses import asdict
+from pathlib import Path
+import subprocess
+
+try:
+    from fastapi import FastAPI, File, HTTPException, UploadFile
+    from fastapi.responses import PlainTextResponse
+    from fastapi.staticfiles import StaticFiles
+except ImportError:  # 允许在尚未安装依赖时导入其余领域模块
+    FastAPI = None
+
+
+def create_app():
+    if FastAPI is None:
+        raise RuntimeError("尚未安装 FastAPI，当前仅完成项目骨架")
+
+    from backend.app.config import settings
+    from backend.app.domain.edit_script import EditScript
+    from backend.app.domain.models import Subtitle, TaskStatus
+    from backend.app.services.media_tools import probe_media
+    from backend.app.services.project_pipeline import new_project, new_video, process_video
+    from backend.app.services.search_pipeline import search_project
+    from backend.app.services.subtitle_pipeline import records_to_ass, update_subtitle, validate_subtitles
+    from backend.app.storage.project_store import ProjectStore
+
+    data_root = Path(settings.data_root)
+    store = ProjectStore(data_root / "projects")
+    upload_root = data_root / "uploads"
+    processed_root = data_root / "processed"
+
+    app = FastAPI(title="音视频剪辑智能助手", version="0.1.0-skeleton")
+
+    @app.get("/health")
+    def health_check():
+        return {
+            "status": "local_pipeline",
+            "message": "项目状态、媒体感知、脚本校验和最小渲染接口已启用",
+            "visual_provider": settings.visual_provider,
+            "cloud_visual_configured": False,
+            "asr_mode": "isolated_environment_pending",
+        }
+
+    def load_project_or_404(project_id: str):
+        try:
+            return store.load(project_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=f"项目不存在：{project_id}") from exc
+
+    def load_video_or_404(project_id: str, video_id: str):
+        project = load_project_or_404(project_id)
+        video = next((item for item in project.videos if item.video_id == video_id), None)
+        if video is None:
+            raise HTTPException(status_code=404, detail=f"视频不存在：{video_id}")
+        return project, video
+
+    @app.post("/projects")
+    def create_project(payload: dict):
+        project = new_project(str(payload.get("name", "未命名项目")))
+        store.save(project)
+        return asdict(project)
+
+    @app.get("/projects")
+    def list_projects():
+        return {"projects": [asdict(project) for project in store.list()]}
+
+    @app.get("/projects/{project_id}")
+    def get_project(project_id: str):
+        return asdict(load_project_or_404(project_id))
+
+    @app.post("/projects/{project_id}/videos")
+    async def upload_video(project_id: str, file: UploadFile = File(...)):
+        project = load_project_or_404(project_id)
+        filename = Path(file.filename or "upload.mp4").name
+        suffix = Path(filename).suffix.lower()
+        if suffix not in {".mp4", ".mkv", ".mov"}:
+            raise HTTPException(status_code=400, detail="仅支持 MP4、MKV 和 MOV")
+        video = new_video("")
+        target_dir = upload_root / project_id
+        target_dir.mkdir(parents=True, exist_ok=True)
+        target = target_dir / f"{video.video_id}{suffix}"
+        with target.open("wb") as output:
+            while chunk := await file.read(1024 * 1024):
+                output.write(chunk)
+        try:
+            metadata = probe_media(target)
+        except (OSError, RuntimeError, ValueError) as exc:
+            target.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail=f"媒体文件无法读取：{exc}") from exc
+        stream = next((item for item in metadata.get("streams", []) if item.get("codec_type") == "video"), None)
+        if stream is None:
+            target.unlink(missing_ok=True)
+            raise HTTPException(status_code=400, detail="文件中没有可读取的视频流")
+        video.source_path = str(target)
+        video.duration_seconds = float(metadata.get("format", {}).get("duration", 0))
+        video.width = int(stream.get("width") or 0)
+        video.height = int(stream.get("height") or 0)
+        video.metadata.update({"original_filename": filename, "upload_status": "validated", "has_audio": any(item.get("codec_type") == "audio" for item in metadata.get("streams", []))})
+        project.videos.append(video)
+        store.save(project)
+        return {"project_id": project_id, "video": asdict(video)}
+
+    @app.post("/projects/{project_id}/videos/{video_id}/process")
+    def process_project_video(project_id: str, video_id: str):
+        project, video = load_video_or_404(project_id, video_id)
+        try:
+            result = process_video(project, video, processed_root)
+            store.save(project)
+            return result
+        except (OSError, RuntimeError, ValueError, StopIteration) as exc:
+            video.status = TaskStatus.FAILED
+            store.save(project)
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/projects/{project_id}/videos/{video_id}/shots")
+    def list_shots(project_id: str, video_id: str):
+        _, video = load_video_or_404(project_id, video_id)
+        return {"video_id": video_id, "shots": [asdict(shot) for shot in video.shots]}
+
+    @app.get("/projects/{project_id}/videos/{video_id}/artifacts")
+    def list_video_artifacts(project_id: str, video_id: str):
+        """返回本次处理的产物契约和预检报告。"""
+
+        _, video = load_video_or_404(project_id, video_id)
+        manifest_path = video.metadata.get("artifact_manifest_path")
+        preflight_path = video.metadata.get("preflight_report_path")
+        experiment_path = video.metadata.get("experiment_record_path")
+        manifest = None
+        preflight = None
+        experiment = None
+        if manifest_path and Path(manifest_path).exists():
+            import json
+
+            manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+        if preflight_path and Path(preflight_path).exists():
+            import json
+
+            preflight = json.loads(Path(preflight_path).read_text(encoding="utf-8"))
+        if experiment_path and Path(experiment_path).exists():
+            import json
+
+            experiment = json.loads(Path(experiment_path).read_text(encoding="utf-8"))
+        return {
+            "video_id": video_id,
+            "run_id": video.metadata.get("run_id"),
+            "cache_key": video.metadata.get("cache_key"),
+            "manifest": manifest,
+            "preflight": preflight,
+            "experiment": experiment,
+        }
+
+    @app.get("/projects/{project_id}/videos/{video_id}/subtitles")
+    def list_subtitles(project_id: str, video_id: str):
+        _, video = load_video_or_404(project_id, video_id)
+        return {"video_id": video_id, "status": video.metadata.get("asr_status", "not_started"), "subtitles": [asdict(item) for item in video.subtitles]}
+
+    @app.post("/projects/{project_id}/videos/{video_id}/subtitles/import")
+    def import_subtitles(project_id: str, video_id: str, payload: dict):
+        project, video = load_video_or_404(project_id, video_id)
+        records = payload.get("records")
+        if not isinstance(records, list):
+            raise HTTPException(status_code=422, detail="records 必须是数组")
+        issues = validate_subtitles(records)
+        if issues:
+            raise HTTPException(status_code=400, detail="；".join(issues))
+        store.snapshot(project, reason=f"before_subtitles_import:{video_id}")
+        imported: list[Subtitle] = []
+        for index, record in enumerate(records, start=1):
+            imported.append(
+                Subtitle(
+                    subtitle_id=f"sub_{index:04d}",
+                    text=str(record["text"]).strip(),
+                    start_seconds=float(record["start"]),
+                    end_seconds=float(record["end"]),
+                    style=str(record.get("style", "default")),
+                    words=list(record.get("words", [])),
+                )
+            )
+        video.subtitles = imported
+        video.metadata["asr_status"] = "imported_external_result"
+        store.save(project)
+        return {"video_id": video_id, "status": video.metadata["asr_status"], "subtitles": [asdict(item) for item in imported]}
+
+    @app.post("/projects/{project_id}/videos/{video_id}/transcribe")
+    def transcribe_video(project_id: str, video_id: str):
+        project, video = load_video_or_404(project_id, video_id)
+        if video.metadata.get("has_audio") is False:
+            video.metadata["asr_status"] = "skipped_no_audio"
+            store.save(project)
+            return {"video_id": video_id, "status": "skipped_no_audio", "message": "未检测到有效音频"}
+        import os
+
+        if os.getenv("VIDEO_ASSISTANT_RUN_ISOLATED_ASR", "0") == "1":
+            from backend.app.services.isolated_asr import run_isolated_asr
+
+            try:
+                records = run_isolated_asr(video.source_path, processed_root / project_id / video_id / "asr")
+                video.subtitles = [
+                    Subtitle(
+                        subtitle_id=f"sub_{index:04d}",
+                        text=str(record["text"]),
+                        start_seconds=float(record["start"]),
+                        end_seconds=float(record["end"]),
+                        words=list(record.get("words", [])),
+                    )
+                    for index, record in enumerate(records, start=1)
+                ]
+                video.metadata["asr_status"] = "success_isolated_environment"
+                store.save(project)
+                return {"video_id": video_id, "status": video.metadata["asr_status"], "segments": len(records)}
+            except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as exc:
+                video.metadata["asr_status"] = "failed_isolated_environment"
+                store.save(project)
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        video.metadata["asr_status"] = "pending_isolated_environment"
+        store.save(project)
+        return {"video_id": video_id, "status": "pending_isolated_environment", "message": "设置 VIDEO_ASSISTANT_RUN_ISOLATED_ASR=1 后，接口会通过 video-assistant-asr 隔离环境运行 Faster-Whisper。"}
+
+    @app.put("/projects/{project_id}/videos/{video_id}/subtitles/{subtitle_id}")
+    def edit_subtitle(project_id: str, video_id: str, subtitle_id: str, payload: dict):
+        project, video = load_video_or_404(project_id, video_id)
+        index = next((i for i, item in enumerate(video.subtitles) if item.subtitle_id == subtitle_id), None)
+        if index is None:
+            raise HTTPException(status_code=404, detail=f"字幕不存在：{subtitle_id}")
+        store.snapshot(project, reason=f"before_subtitle_edit:{video_id}:{subtitle_id}")
+        records = [
+            {"start": item.start_seconds, "end": item.end_seconds, "text": item.text, "words": item.words}
+            for item in video.subtitles
+        ]
+        try:
+            records = update_subtitle(
+                records,
+                index,
+                text=payload.get("text"),
+                start=payload.get("start_seconds"),
+                end=payload.get("end_seconds"),
+            )
+        except (IndexError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        for item, record in zip(video.subtitles, records):
+            item.text = record["text"]
+            item.start_seconds = float(record["start"])
+            item.end_seconds = float(record["end"])
+        video.metadata["subtitle_edit_status"] = "saved"
+        store.save(project)
+        return {"video_id": video_id, "subtitles": [asdict(item) for item in video.subtitles]}
+
+    @app.get("/projects/{project_id}/videos/{video_id}/subtitles/export")
+    def export_subtitles(project_id: str, video_id: str, format: str = "srt"):
+        _, video = load_video_or_404(project_id, video_id)
+        records = [{"start": item.start_seconds, "end": item.end_seconds, "text": item.text} for item in video.subtitles]
+        issues = validate_subtitles(records)
+        if issues:
+            raise HTTPException(status_code=400, detail="；".join(issues))
+        if format.lower() == "ass":
+            return PlainTextResponse(records_to_ass(records), media_type="text/x-ass")
+        if format.lower() == "srt":
+            lines: list[str] = []
+            from backend.app.services.asr_pipeline import format_srt_time
+
+            for index, record in enumerate(records, start=1):
+                lines.extend([str(index), f"{format_srt_time(record['start'])} --> {format_srt_time(record['end'])}", record["text"], ""])
+            return PlainTextResponse("\n".join(lines), media_type="application/x-subrip")
+        raise HTTPException(status_code=400, detail="字幕格式仅支持 srt 或 ass")
+
+    @app.post("/projects/{project_id}/search")
+    def search(project_id: str, payload: dict):
+        project = load_project_or_404(project_id)
+        query = str(payload.get("query", "")).strip()
+        if not query:
+            raise HTTPException(status_code=422, detail="query 不能为空")
+        return search_project(project, query, int(payload.get("top_k", 5)), payload.get("video_type"))
+
+    @app.post("/projects/{project_id}/scripts")
+    def save_script(project_id: str, payload: dict):
+        project = load_project_or_404(project_id)
+        script = EditScript.from_dict(payload.get("script", payload))
+        store.snapshot(project, reason=f"before_script_save:{project_id}")
+        project.edit_scripts.append(script.to_dict())
+        store.save(project)
+        return {"project_id": project_id, "version": script.version, "script": script.to_dict()}
+
+    @app.get("/projects/{project_id}/scripts")
+    def list_scripts(project_id: str):
+        project = load_project_or_404(project_id)
+        return {"project_id": project_id, "scripts": project.edit_scripts}
+
+    @app.post("/scripts/validate")
+    def validate_script(payload: dict):
+        from backend.app.domain.edit_script import EditScript
+        from backend.app.services.edit_validation import validate_edit_script
+
+        script = EditScript.from_dict(payload.get("script", payload))
+        result = validate_edit_script(script, payload.get("source_duration"))
+        return {
+            "valid": result.valid,
+            "issues": [issue.__dict__ for issue in result.issues],
+            "script": script.to_dict(),
+        }
+
+    @app.post("/scripts/compile")
+    def compile_script(payload: dict):
+        from backend.app.services.edit_compiler import EditCompileError, compile_edit_script
+
+        required = {"script", "source", "target"}
+        missing = sorted(required - payload.keys())
+        if missing:
+            raise HTTPException(status_code=422, detail=f"缺少字段：{', '.join(missing)}")
+        try:
+            args = compile_edit_script(
+                payload["script"],
+                payload["source"],
+                payload["target"],
+                shots=payload.get("shots"),
+            )
+        except (EditCompileError, FileNotFoundError, OSError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"status": "compiled", "args": args}
+
+    @app.post("/visual/describe")
+    def describe_visuals(payload: dict):
+        from backend.app.services.visual_describer import build_visual_describer
+
+        frame_paths = payload.get("frame_paths")
+        if not isinstance(frame_paths, list) or not frame_paths:
+            raise HTTPException(status_code=422, detail="frame_paths 必须是非空数组")
+        try:
+            descriptions = build_visual_describer().describe(frame_paths)
+        except (OSError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {
+            "provider": "local_rule_fallback",
+            "descriptions": [item.__dict__ for item in descriptions],
+        }
+
+    @app.post("/render/trim")
+    def render_trim_endpoint(payload: dict):
+        from backend.app.services.render_pipeline import render_trim
+
+        required = {"source", "target", "start_seconds", "end_seconds"}
+        missing = sorted(required - payload.keys())
+        if missing:
+            raise HTTPException(status_code=422, detail=f"缺少字段：{', '.join(missing)}")
+        try:
+            target = render_trim(
+                payload["source"],
+                payload["target"],
+                float(payload["start_seconds"]),
+                float(payload["end_seconds"]),
+            )
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"status": "success", "target": str(target)}
+
+    frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
+    if frontend_dir.exists():
+        app.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")
+
+    return app
+
+
+app = create_app() if FastAPI is not None else None

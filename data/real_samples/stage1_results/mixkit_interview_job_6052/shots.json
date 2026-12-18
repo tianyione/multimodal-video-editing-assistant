@@ -1,0 +1,17 @@
+[
+  {
+    "shot_id": "shot_0001",
+    "start_seconds": 0.0,
+    "end_seconds": 19.686,
+    "transition_type": "start",
+    "representative_frame": "data\\real_samples\\stage1_results\\mixkit_interview_job_6052\\frames\\shot_0001.jpg",
+    "description": "蓝色画面，大面积平滑背景。具体主体和动作需要视觉模型复核。",
+    "transcript": null,
+    "metadata": {
+      "frame_index": 0,
+      "sharpness_laplacian_variance": 161.577,
+      "visual_provider": "local_rule_fallback",
+      "visual_confidence": 0.15
+    }
+  }
+]

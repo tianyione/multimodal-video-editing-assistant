@@ -1,0 +1,25 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+data/cache/
+data/projects/
+*.log
+.env
+
+# 本地素材、媒体和导出的帧不上传到公共仓库
+data/**/*.mp4
+data/**/*.mkv
+data/**/*.mov
+data/**/*.avi
+data/**/*.wav
+data/**/*.webm
+data/**/*.jpg
+data/**/*.jpeg
+data/**/*.png
+
+# 本机记忆与实习项目资料不进入公开代码仓库
+AGENTS.md
+docs/实习项目资料/
+backups/
+

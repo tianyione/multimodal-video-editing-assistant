@@ -1,0 +1,243 @@
+[
+  {
+    "start": 0.0,
+    "end": 1.34,
+    "text": "We had a lovely way.",
+    "words": [
+      {
+        "word": " We",
+        "start": 0.0,
+        "end": 0.22
+      },
+      {
+        "word": " had",
+        "start": 0.22,
+        "end": 0.42
+      },
+      {
+        "word": " a",
+        "start": 0.42,
+        "end": 0.72
+      },
+      {
+        "word": " lovely",
+        "start": 0.72,
+        "end": 0.96
+      },
+      {
+        "word": " way.",
+        "start": 0.96,
+        "end": 1.34
+      }
+    ]
+  },
+  {
+    "start": 1.44,
+    "end": 3.06,
+    "text": "Yes, we keep waiting.",
+    "words": [
+      {
+        "word": " Yes,",
+        "start": 1.44,
+        "end": 1.72
+      },
+      {
+        "word": " we",
+        "start": 2.02,
+        "end": 2.26
+      },
+      {
+        "word": " keep",
+        "start": 2.26,
+        "end": 2.5
+      },
+      {
+        "word": " waiting.",
+        "start": 2.5,
+        "end": 3.06
+      }
+    ]
+  },
+  {
+    "start": 3.82,
+    "end": 5.48,
+    "text": "And Jimmy Wells came to the",
+    "words": [
+      {
+        "word": " And",
+        "start": 3.82,
+        "end": 3.92
+      },
+      {
+        "word": " Jimmy",
+        "start": 3.92,
+        "end": 4.12
+      },
+      {
+        "word": " Wells",
+        "start": 4.12,
+        "end": 4.48
+      },
+      {
+        "word": " came",
+        "start": 4.48,
+        "end": 4.96
+      },
+      {
+        "word": " to",
+        "start": 4.96,
+        "end": 5.34
+      },
+      {
+        "word": " the",
+        "start": 5.34,
+        "end": 5.48
+      }
+    ]
+  },
+  {
+    "start": 5.48,
+    "end": 6.56,
+    "text": "inside of the ride.",
+    "words": [
+      {
+        "word": " inside",
+        "start": 5.48,
+        "end": 5.74
+      },
+      {
+        "word": " of",
+        "start": 5.74,
+        "end": 5.92
+      },
+      {
+        "word": " the",
+        "start": 5.92,
+        "end": 6.18
+      },
+      {
+        "word": " ride.",
+        "start": 6.18,
+        "end": 6.56
+      }
+    ]
+  },
+  {
+    "start": 7.22,
+    "end": 8.58,
+    "text": "I'm writing out because",
+    "words": [
+      {
+        "word": " I'm",
+        "start": 7.22,
+        "end": 7.52
+      },
+      {
+        "word": " writing",
+        "start": 7.52,
+        "end": 7.82
+      },
+      {
+        "word": " out",
+        "start": 7.82,
+        "end": 8.14
+      },
+      {
+        "word": " because",
+        "start": 8.14,
+        "end": 8.58
+      }
+    ]
+  },
+  {
+    "start": 8.58,
+    "end": 11.22,
+    "text": "as a symbol of Phelan's King",
+    "words": [
+      {
+        "word": " as",
+        "start": 8.58,
+        "end": 9.24
+      },
+      {
+        "word": " a",
+        "start": 9.24,
+        "end": 9.66
+      },
+      {
+        "word": " symbol",
+        "start": 9.66,
+        "end": 9.96
+      },
+      {
+        "word": " of",
+        "start": 9.96,
+        "end": 10.32
+      },
+      {
+        "word": " Phelan's",
+        "start": 10.32,
+        "end": 11.02
+      },
+      {
+        "word": " King",
+        "start": 11.02,
+        "end": 11.22
+      }
+    ]
+  },
+  {
+    "start": 11.22,
+    "end": 11.62,
+    "text": "Darya.",
+    "words": [
+      {
+        "word": " Darya.",
+        "start": 11.22,
+        "end": 11.62
+      }
+    ]
+  },
+  {
+    "start": 11.9,
+    "end": 13.0,
+    "text": "We're a bit of a dorky couple.",
+    "words": [
+      {
+        "word": " We're",
+        "start": 11.9,
+        "end": 11.94
+      },
+      {
+        "word": " a",
+        "start": 11.94,
+        "end": 12.06
+      },
+      {
+        "word": " bit",
+        "start": 12.06,
+        "end": 12.12
+      },
+      {
+        "word": " of",
+        "start": 12.12,
+        "end": 12.32
+      },
+      {
+        "word": " a",
+        "start": 12.32,
+        "end": 12.36
+      },
+      {
+        "word": " dorky",
+        "start": 12.36,
+        "end": 12.8
+      },
+      {
+        "word": " couple.",
+        "start": 12.8,
+        "end": 13.0
+      }
+    ]
+  }
+]

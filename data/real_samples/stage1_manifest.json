@@ -1,0 +1,74 @@
+{
+  "schema_version": "stage1-0.1",
+  "created_at": "2026-12-18",
+  "purpose": "阶段一 6 段真实画面感知与镜头链路验证",
+  "notice": "6 段样本用于工程开发验证，不属于论文 100 段测试集。当前样本均无音频，视频级 ASR 显式跳过。",
+  "items": [
+    {
+      "id": "mixkit_interview_job_6052",
+      "category": "interview",
+      "source_type": "mixkit_free_license_development_sample",
+      "source_path": "data/real_samples/mixkit/mixkit_interview_job_6052.mp4",
+      "page_url": "https://mixkit.co/free-stock-video/man-applying-for-a-job-in-person-6052/",
+      "license_url": "https://mixkit.co/license/#videoFree"
+    },
+    {
+      "id": "mixkit_interview_office_5660",
+      "category": "interview",
+      "source_type": "mixkit_free_license_development_sample",
+      "source_path": "data/real_samples/mixkit/mixkit_interview_office_5660.mp4",
+      "page_url": "https://mixkit.co/free-stock-video/stylish-woman-interviews-job-candidate-in-office-5660/",
+      "license_url": "https://mixkit.co/license/#videoFree"
+    },
+    {
+      "id": "mixkit_waterfall_forest_2213",
+      "category": "scenery",
+      "source_type": "mixkit_free_license_development_sample",
+      "source_path": "data/real_samples/mixkit/mixkit_waterfall_forest_2213.mp4",
+      "page_url": "https://mixkit.co/free-stock-video/waterfall-in-forest-2213/",
+      "license_url": "https://mixkit.co/license/#videoFree"
+    },
+    {
+      "id": "mixkit_sunset_beach_2168",
+      "category": "scenery",
+      "source_type": "mixkit_free_license_development_sample",
+      "source_path": "data/real_samples/mixkit/mixkit_sunset_beach_2168.mp4",
+      "page_url": "https://mixkit.co/free-stock-video/bright-orange-sunset-on-beach-2168/",
+      "license_url": "https://mixkit.co/license/#videoFree"
+    },
+    {
+      "id": "real_demo_C01",
+      "category": "scenery",
+      "source_type": "existing_mixkit_free_license_demo_normalized",
+      "source_path": "data/baseline/real_demo/C01/normalized.mp4",
+      "license_note": "阶段 0 已记录为 Mixkit Free License 演示素材。本阶段沿用已归一化文件，不复制原视频。"
+    },
+    {
+      "id": "real_demo_C06",
+      "category": "scenery",
+      "source_type": "existing_mixkit_free_license_demo_normalized",
+      "source_path": "data/baseline/real_demo/C06/normalized.mp4",
+      "license_note": "阶段 0 已记录为 Mixkit Free License 演示素材。本阶段沿用已归一化文件，不复制原视频。"
+    }
+  ],
+  "audio_items": [
+    {
+      "id": "wikimedia_wikipedia20_darya_avner",
+      "category": "interview",
+      "source_type": "wikimedia_commons_cc_by_sa_3_0",
+      "source_path": "data/real_samples/audio_sources/Wikipedia_20_Darya_Avner.webm",
+      "page_url": "https://commons.wikimedia.org/wiki/File:Wikipedia_20_-_Darya_%26_Avner.webm",
+      "license_url": "https://creativecommons.org/licenses/by-sa/3.0/",
+      "language": "en"
+    },
+    {
+      "id": "wikimedia_wp25post1",
+      "category": "interview",
+      "source_type": "wikimedia_commons_cc_by_sa_4_0",
+      "source_path": "data/real_samples/audio_sources/WP25Post1.webm",
+      "page_url": "https://commons.wikimedia.org/wiki/File:WP25Post1.webm",
+      "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+      "language": "en"
+    }
+  ]
+}

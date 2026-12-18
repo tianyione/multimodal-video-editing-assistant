@@ -1,0 +1,18 @@
+[
+  {
+    "shot_id": "shot_0001",
+    "start_seconds": 0.0,
+    "end_seconds": 13.597,
+    "transition_type": "start",
+    "representative_frame": "data\\real_samples\\results\\mixkit_sunset_beach_2168\\frames\\shot_0001.jpg",
+    "description": "海边橙色日落，海面与棕榈树形成剪影",
+    "transcript": null,
+    "metadata": {
+      "frame_index": 0,
+      "sharpness_laplacian_variance": 176.442,
+      "visual_provider": "assistant_review",
+      "visual_confidence": 0.6,
+      "visual_review_note": "本地开发复核结果，未调用云端视觉 API"
+    }
+  }
+]

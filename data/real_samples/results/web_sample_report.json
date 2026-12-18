@@ -1,0 +1,58 @@
+[
+  {
+    "id": "mixkit_interview_job_6052",
+    "source": "data\\real_samples\\mixkit\\mixkit_interview_job_6052.mp4",
+    "source_page": "https://mixkit.co/free-stock-video/man-applying-for-a-job-in-person-6052/",
+    "license": "https://mixkit.co/license/#videoFree",
+    "duration_seconds": 19.686333,
+    "resolution": "1280x720",
+    "transnet_count": 1,
+    "pyscenedetect_count": 0,
+    "shot_count": 1,
+    "visual_provider": "local_rule_fallback",
+    "index": "data\\real_samples\\results\\mixkit_interview_job_6052\\frames.faiss",
+    "elapsed_seconds": 13.312
+  },
+  {
+    "id": "mixkit_interview_office_5660",
+    "source": "data\\real_samples\\mixkit\\mixkit_interview_office_5660.mp4",
+    "source_page": "https://mixkit.co/free-stock-video/stylish-woman-interviews-job-candidate-in-office-5660/",
+    "license": "https://mixkit.co/license/#videoFree",
+    "duration_seconds": 16.016,
+    "resolution": "1280x720",
+    "transnet_count": 1,
+    "pyscenedetect_count": 0,
+    "shot_count": 1,
+    "visual_provider": "local_rule_fallback",
+    "index": "data\\real_samples\\results\\mixkit_interview_office_5660\\frames.faiss",
+    "elapsed_seconds": 5.538
+  },
+  {
+    "id": "mixkit_waterfall_forest_2213",
+    "source": "data\\real_samples\\mixkit\\mixkit_waterfall_forest_2213.mp4",
+    "source_page": "https://mixkit.co/free-stock-video/waterfall-in-forest-2213/",
+    "license": "https://mixkit.co/license/#videoFree",
+    "duration_seconds": 15.015,
+    "resolution": "1280x720",
+    "transnet_count": 1,
+    "pyscenedetect_count": 0,
+    "shot_count": 1,
+    "visual_provider": "local_rule_fallback",
+    "index": "data\\real_samples\\results\\mixkit_waterfall_forest_2213\\frames.faiss",
+    "elapsed_seconds": 5.618
+  },
+  {
+    "id": "mixkit_sunset_beach_2168",
+    "source": "data\\real_samples\\mixkit\\mixkit_sunset_beach_2168.mp4",
+    "source_page": "https://mixkit.co/free-stock-video/bright-orange-sunset-on-beach-2168/",
+    "license": "https://mixkit.co/license/#videoFree",
+    "duration_seconds": 13.596917,
+    "resolution": "1280x720",
+    "transnet_count": 1,
+    "pyscenedetect_count": 0,
+    "shot_count": 1,
+    "visual_provider": "local_rule_fallback",
+    "index": "data\\real_samples\\results\\mixkit_sunset_beach_2168\\frames.faiss",
+    "elapsed_seconds": 4.683
+  }
+]

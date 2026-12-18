@@ -1,0 +1,54 @@
+[
+  {
+    "shot_id": "shot_0001",
+    "start_seconds": 0.0,
+    "end_seconds": 1.52,
+    "transition_type": "start",
+    "representative_frame": "data\\baseline\\results\\interview_01\\frames\\shot_0001.jpg",
+    "description": null,
+    "transcript": null,
+    "metadata": {
+      "frame_index": 0,
+      "sharpness_laplacian_variance": 0.0
+    }
+  },
+  {
+    "shot_id": "shot_0002",
+    "start_seconds": 1.52,
+    "end_seconds": 3.04,
+    "transition_type": "detected_boundary",
+    "representative_frame": "data\\baseline\\results\\interview_01\\frames\\shot_0002.jpg",
+    "description": null,
+    "transcript": null,
+    "metadata": {
+      "frame_index": 38,
+      "sharpness_laplacian_variance": 0.0
+    }
+  },
+  {
+    "shot_id": "shot_0003",
+    "start_seconds": 3.04,
+    "end_seconds": 4.56,
+    "transition_type": "detected_boundary",
+    "representative_frame": "data\\baseline\\results\\interview_01\\frames\\shot_0003.jpg",
+    "description": null,
+    "transcript": null,
+    "metadata": {
+      "frame_index": 76,
+      "sharpness_laplacian_variance": 0.0
+    }
+  },
+  {
+    "shot_id": "shot_0004",
+    "start_seconds": 4.56,
+    "end_seconds": 6.0,
+    "transition_type": "detected_boundary",
+    "representative_frame": "data\\baseline\\results\\interview_01\\frames\\shot_0004.jpg",
+    "description": null,
+    "transcript": null,
+    "metadata": {
+      "frame_index": 114,
+      "sharpness_laplacian_variance": 0.0
+    }
+  }
+]

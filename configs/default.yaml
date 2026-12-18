@@ -1,0 +1,21 @@
+project:
+  name: "音视频剪辑智能助手"
+  status: "skeleton"
+  processing_granularity: "shot"
+
+media:
+  video_codec: "h264"
+  audio_sample_rate: 16000
+
+models:
+  visual_provider: "unconfigured"
+  speech_recognition: "faster-whisper"
+  speech_environment: "video-assistant-asr"
+  visual_embedding: "clip"
+  index: "faiss"
+
+runtime:
+  allow_cloud_visual: false
+  cache_enabled: true
+  load_models_serially: true
+

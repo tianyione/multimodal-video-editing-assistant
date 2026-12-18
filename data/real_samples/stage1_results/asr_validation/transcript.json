@@ -1,0 +1,90 @@
+[
+  {
+    "start": 0.0,
+    "end": 2.3,
+    "text": "This is a baseline subtitle",
+    "words": [
+      {
+        "word": " This",
+        "start": 0.0,
+        "end": 0.36
+      },
+      {
+        "word": " is",
+        "start": 0.36,
+        "end": 0.68
+      },
+      {
+        "word": " a",
+        "start": 0.68,
+        "end": 0.88
+      },
+      {
+        "word": " baseline",
+        "start": 0.88,
+        "end": 1.4
+      },
+      {
+        "word": " subtitle",
+        "start": 1.4,
+        "end": 2.3
+      }
+    ]
+  },
+  {
+    "start": 2.3,
+    "end": 2.76,
+    "text": "test.",
+    "words": [
+      {
+        "word": " test.",
+        "start": 2.3,
+        "end": 2.76
+      }
+    ]
+  },
+  {
+    "start": 3.62,
+    "end": 5.2,
+    "text": "The system should preserve",
+    "words": [
+      {
+        "word": " The",
+        "start": 3.62,
+        "end": 3.84
+      },
+      {
+        "word": " system",
+        "start": 3.84,
+        "end": 4.22
+      },
+      {
+        "word": " should",
+        "start": 4.22,
+        "end": 4.62
+      },
+      {
+        "word": " preserve",
+        "start": 4.62,
+        "end": 5.2
+      }
+    ]
+  },
+  {
+    "start": 5.2,
+    "end": 6.06,
+    "text": "word timing.",
+    "words": [
+      {
+        "word": " word",
+        "start": 5.2,
+        "end": 5.66
+      },
+      {
+        "word": " timing.",
+        "start": 5.66,
+        "end": 6.06
+      }
+    ]
+  }
+]

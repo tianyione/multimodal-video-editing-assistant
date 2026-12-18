@@ -1,0 +1,7 @@
+1
+00:00:00,000 --> 00:00:02,760
+This is a baseline subtitle test.
+
+2
+00:00:03,620 --> 00:00:06,060
+The system should preserve word timing.

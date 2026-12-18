@@ -1,0 +1,41 @@
+[
+  {
+    "shot_id": "shot_0001",
+    "start_seconds": 0.0,
+    "end_seconds": 2.0,
+    "transition_type": "start",
+    "representative_frame": "data\\baseline\\results\\oral_01\\frames\\shot_0001.jpg",
+    "description": null,
+    "transcript": null,
+    "metadata": {
+      "frame_index": 0,
+      "sharpness_laplacian_variance": 0.0
+    }
+  },
+  {
+    "shot_id": "shot_0002",
+    "start_seconds": 2.0,
+    "end_seconds": 4.0,
+    "transition_type": "detected_boundary",
+    "representative_frame": "data\\baseline\\results\\oral_01\\frames\\shot_0002.jpg",
+    "description": null,
+    "transcript": null,
+    "metadata": {
+      "frame_index": 50,
+      "sharpness_laplacian_variance": 0.0
+    }
+  },
+  {
+    "shot_id": "shot_0003",
+    "start_seconds": 4.0,
+    "end_seconds": 6.0,
+    "transition_type": "detected_boundary",
+    "representative_frame": "data\\baseline\\results\\oral_01\\frames\\shot_0003.jpg",
+    "description": null,
+    "transcript": null,
+    "metadata": {
+      "frame_index": 100,
+      "sharpness_laplacian_variance": 0.0
+    }
+  }
+]

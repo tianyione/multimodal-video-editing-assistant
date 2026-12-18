@@ -1,0 +1,30 @@
+{
+  "id": "mixkit_interview_job_6052",
+  "category": "interview",
+  "source_path": "data/real_samples/mixkit/mixkit_interview_job_6052.mp4",
+  "source_sha256": "c672808185c5a4399c3473682d64af83659a94d9a0d0e1e4255aa31641eab656",
+  "source_type": "mixkit_free_license_development_sample",
+  "duration_seconds": 19.686,
+  "resolution": "1280x720",
+  "fps": 29.97,
+  "has_audio": false,
+  "transnet_count": 1,
+  "pyscenedetect_count": 0,
+  "merged_boundary_count": 1,
+  "shot_count": 1,
+  "representative_frame_count": 1,
+  "visual_provider": "local_rule_fallback",
+  "index_provider": "color_histogram_engine_smoke",
+  "asr_status": "skipped_no_audio",
+  "asr_error": null,
+  "artifacts": {
+    "normalized": "data/real_samples/stage1_results/mixkit_interview_job_6052/normalized.mp4",
+    "shots": "data/real_samples/stage1_results/mixkit_interview_job_6052/shots.json",
+    "frames": "data/real_samples/stage1_results/mixkit_interview_job_6052/frames",
+    "index": "data/real_samples/stage1_results/mixkit_interview_job_6052/frames.faiss",
+    "transcript": null
+  },
+  "elapsed_seconds": 7.991,
+  "data_role": "engineering_real_sample_stage1",
+  "target_evaluation_status": "not_evaluated"
+}

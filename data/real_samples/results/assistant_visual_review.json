@@ -1,0 +1,22 @@
+[
+  {
+    "id": "mixkit_interview_job_6052",
+    "description": "室内求职面试，男子手持文件，桌旁有郁金香",
+    "provider": "assistant_review"
+  },
+  {
+    "id": "mixkit_interview_office_5660",
+    "description": "办公室面试，女性记录，面对男性候选人",
+    "provider": "assistant_review"
+  },
+  {
+    "id": "mixkit_waterfall_forest_2213",
+    "description": "森林瀑布落在岩石上，周围是绿色植被",
+    "provider": "assistant_review"
+  },
+  {
+    "id": "mixkit_sunset_beach_2168",
+    "description": "海边橙色日落，海面与棕榈树形成剪影",
+    "provider": "assistant_review"
+  }
+]

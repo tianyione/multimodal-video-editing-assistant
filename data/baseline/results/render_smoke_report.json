@@ -1,0 +1,7 @@
+{
+  "source": "data\\baseline\\results\\oral_01\\normalized.mp4",
+  "target": "data\\baseline\\results\\oral_01\\trim_2_to_4.mp4",
+  "requested_duration": 2.0,
+  "actual_duration": 2.0,
+  "seek_position": "after_input"
+}

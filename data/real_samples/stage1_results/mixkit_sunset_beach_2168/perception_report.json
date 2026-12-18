@@ -1,0 +1,30 @@
+{
+  "id": "mixkit_sunset_beach_2168",
+  "category": "scenery",
+  "source_path": "data/real_samples/mixkit/mixkit_sunset_beach_2168.mp4",
+  "source_sha256": "bb0c428d5c50492d0cd1026366acf6b1358539eb3895519e9edcb38041385fbe",
+  "source_type": "mixkit_free_license_development_sample",
+  "duration_seconds": 13.597,
+  "resolution": "1280x720",
+  "fps": 23.976,
+  "has_audio": false,
+  "transnet_count": 1,
+  "pyscenedetect_count": 0,
+  "merged_boundary_count": 1,
+  "shot_count": 1,
+  "representative_frame_count": 1,
+  "visual_provider": "local_rule_fallback",
+  "index_provider": "color_histogram_engine_smoke",
+  "asr_status": "skipped_no_audio",
+  "asr_error": null,
+  "artifacts": {
+    "normalized": "data/real_samples/stage1_results/mixkit_sunset_beach_2168/normalized.mp4",
+    "shots": "data/real_samples/stage1_results/mixkit_sunset_beach_2168/shots.json",
+    "frames": "data/real_samples/stage1_results/mixkit_sunset_beach_2168/frames",
+    "index": "data/real_samples/stage1_results/mixkit_sunset_beach_2168/frames.faiss",
+    "transcript": null
+  },
+  "elapsed_seconds": 4.363,
+  "data_role": "engineering_real_sample_stage1",
+  "target_evaluation_status": "not_evaluated"
+}

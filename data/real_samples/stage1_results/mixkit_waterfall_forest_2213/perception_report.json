@@ -1,0 +1,30 @@
+{
+  "id": "mixkit_waterfall_forest_2213",
+  "category": "scenery",
+  "source_path": "data/real_samples/mixkit/mixkit_waterfall_forest_2213.mp4",
+  "source_sha256": "3c5d1f550ecda94db9e3d7bc42074270dc94a989d2b676d21cd929df2efed479",
+  "source_type": "mixkit_free_license_development_sample",
+  "duration_seconds": 15.015,
+  "resolution": "1280x720",
+  "fps": 23.976,
+  "has_audio": false,
+  "transnet_count": 1,
+  "pyscenedetect_count": 0,
+  "merged_boundary_count": 1,
+  "shot_count": 1,
+  "representative_frame_count": 1,
+  "visual_provider": "local_rule_fallback",
+  "index_provider": "color_histogram_engine_smoke",
+  "asr_status": "skipped_no_audio",
+  "asr_error": null,
+  "artifacts": {
+    "normalized": "data/real_samples/stage1_results/mixkit_waterfall_forest_2213/normalized.mp4",
+    "shots": "data/real_samples/stage1_results/mixkit_waterfall_forest_2213/shots.json",
+    "frames": "data/real_samples/stage1_results/mixkit_waterfall_forest_2213/frames",
+    "index": "data/real_samples/stage1_results/mixkit_waterfall_forest_2213/frames.faiss",
+    "transcript": null
+  },
+  "elapsed_seconds": 5.099,
+  "data_role": "engineering_real_sample_stage1",
+  "target_evaluation_status": "not_evaluated"
+}

@@ -1,0 +1,24 @@
+{
+  "id": "wikimedia_wp25post1",
+  "category": "interview",
+  "source_path": "data/real_samples/audio_sources/WP25Post1.webm",
+  "source_sha256": "971c3435c12ccbab404c32ec2c248d0f5de786d759d9da019b47580d9ec87d8c",
+  "source_type": "wikimedia_commons_cc_by_sa_4_0",
+  "source_page": "https://commons.wikimedia.org/wiki/File:WP25Post1.webm",
+  "license": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "duration_seconds": 13.083,
+  "has_audio": true,
+  "audio_codec": "aac",
+  "audio_sample_rate": "16000",
+  "audio_channels": 2,
+  "data_role": "engineering_audio_sample_stage1",
+  "target_evaluation_status": "not_evaluated",
+  "artifacts": {
+    "normalized": "data/real_samples/stage1_results/audio_samples/wikimedia_wp25post1/normalized.mp4",
+    "transcript": "data/real_samples/stage1_results/audio_samples/wikimedia_wp25post1/asr/transcript.json",
+    "subtitle": "data/real_samples/stage1_results/audio_samples/wikimedia_wp25post1/asr/subtitle.srt"
+  },
+  "asr_status": "success_isolated_environment",
+  "segments": 6,
+  "elapsed_seconds": 7.405
+}

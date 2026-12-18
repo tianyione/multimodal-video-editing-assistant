@@ -1,0 +1,17 @@
+[
+  {
+    "shot_id": "shot_0001",
+    "start_seconds": 0.0,
+    "end_seconds": 28.12,
+    "transition_type": "start",
+    "representative_frame": "data\\real_samples\\stage1_results\\real_demo_C06\\frames\\shot_0001.jpg",
+    "description": "绿色画面，中等细节的连续画面。具体主体和动作需要视觉模型复核。",
+    "transcript": null,
+    "metadata": {
+      "frame_index": 0,
+      "sharpness_laplacian_variance": 346.438,
+      "visual_provider": "local_rule_fallback",
+      "visual_confidence": 0.15
+    }
+  }
+]

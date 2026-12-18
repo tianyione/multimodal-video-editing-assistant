@@ -1,0 +1,149 @@
+[
+  {
+    "start": 0.0,
+    "end": 0.4,
+    "text": "What?",
+    "words": [
+      {
+        "word": " What?",
+        "start": 0.0,
+        "end": 0.4
+      }
+    ]
+  },
+  {
+    "start": 0.56,
+    "end": 1.24,
+    "text": "My name is Gabe?",
+    "words": [
+      {
+        "word": " My",
+        "start": 0.56,
+        "end": 0.76
+      },
+      {
+        "word": " name",
+        "start": 0.76,
+        "end": 0.88
+      },
+      {
+        "word": " is",
+        "start": 0.88,
+        "end": 1.06
+      },
+      {
+        "word": " Gabe?",
+        "start": 1.06,
+        "end": 1.24
+      }
+    ]
+  },
+  {
+    "start": 1.32,
+    "end": 2.1,
+    "text": "Hi, I'm Nitha.",
+    "words": [
+      {
+        "word": " Hi,",
+        "start": 1.32,
+        "end": 1.58
+      },
+      {
+        "word": " I'm",
+        "start": 1.66,
+        "end": 1.76
+      },
+      {
+        "word": " Nitha.",
+        "start": 1.76,
+        "end": 2.1
+      }
+    ]
+  },
+  {
+    "start": 2.24,
+    "end": 2.58,
+    "text": "I'm John.",
+    "words": [
+      {
+        "word": " I'm",
+        "start": 2.24,
+        "end": 2.34
+      },
+      {
+        "word": " John.",
+        "start": 2.34,
+        "end": 2.58
+      }
+    ]
+  },
+  {
+    "start": 2.7,
+    "end": 3.76,
+    "text": "I am Pam from Eme'day.",
+    "words": [
+      {
+        "word": " I",
+        "start": 2.7,
+        "end": 2.78
+      },
+      {
+        "word": " am",
+        "start": 2.78,
+        "end": 3.0
+      },
+      {
+        "word": " Pam",
+        "start": 3.0,
+        "end": 3.2
+      },
+      {
+        "word": " from",
+        "start": 3.2,
+        "end": 3.36
+      },
+      {
+        "word": " Eme'day.",
+        "start": 3.36,
+        "end": 3.76
+      }
+    ]
+  },
+  {
+    "start": 3.84,
+    "end": 4.94,
+    "text": "Hey, I'll be back next time.",
+    "words": [
+      {
+        "word": " Hey,",
+        "start": 3.84,
+        "end": 4.02
+      },
+      {
+        "word": " I'll",
+        "start": 4.06,
+        "end": 4.12
+      },
+      {
+        "word": " be",
+        "start": 4.12,
+        "end": 4.22
+      },
+      {
+        "word": " back",
+        "start": 4.22,
+        "end": 4.38
+      },
+      {
+        "word": " next",
+        "start": 4.38,
+        "end": 4.64
+      },
+      {
+        "word": " time.",
+        "start": 4.64,
+        "end": 4.94
+      }
+    ]
+  }
+]

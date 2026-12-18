@@ -1,0 +1,15 @@
+[
+  {
+    "shot_id": "shot_0001",
+    "start_seconds": 0.0,
+    "end_seconds": 44.0,
+    "transition_type": "start",
+    "representative_frame": "data\\baseline\\real_demo\\C14\\frames\\shot_0001.jpg",
+    "description": null,
+    "transcript": null,
+    "metadata": {
+      "frame_index": 0,
+      "sharpness_laplacian_variance": 1236.04
+    }
+  }
+]

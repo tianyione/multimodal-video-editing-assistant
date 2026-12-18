@@ -1,0 +1,30 @@
+{
+  "id": "real_demo_C01",
+  "category": "scenery",
+  "source_path": "data/baseline/real_demo/C01/normalized.mp4",
+  "source_sha256": "d67dc55976b9c566f5da7ef2719520a2894ff3d15a133985179cb695b65d47d6",
+  "source_type": "existing_mixkit_free_license_demo_normalized",
+  "duration_seconds": 12.44,
+  "resolution": "1280x720",
+  "fps": 25.0,
+  "has_audio": false,
+  "transnet_count": 1,
+  "pyscenedetect_count": 0,
+  "merged_boundary_count": 1,
+  "shot_count": 1,
+  "representative_frame_count": 1,
+  "visual_provider": "local_rule_fallback",
+  "index_provider": "color_histogram_engine_smoke",
+  "asr_status": "skipped_no_audio",
+  "asr_error": null,
+  "artifacts": {
+    "normalized": "data/real_samples/stage1_results/real_demo_C01/normalized.mp4",
+    "shots": "data/real_samples/stage1_results/real_demo_C01/shots.json",
+    "frames": "data/real_samples/stage1_results/real_demo_C01/frames",
+    "index": "data/real_samples/stage1_results/real_demo_C01/frames.faiss",
+    "transcript": null
+  },
+  "elapsed_seconds": 4.138,
+  "data_role": "engineering_real_sample_stage1",
+  "target_evaluation_status": "not_evaluated"
+}

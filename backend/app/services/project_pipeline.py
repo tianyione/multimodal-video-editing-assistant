@@ -1,0 +1,265 @@
+"""项目和视频处理服务。
+
+该服务把已有的媒体感知函数串成一个可由 API 调用的同步小样本流程。
+正式部署时可以把 `process_video` 放入任务队列，领域状态和结果文件格式保持不变。
+"""
+
+from __future__ import annotations
+
+import time
+import uuid
+from pathlib import Path
+
+from backend.app.domain.models import Project, TaskStatus, Video
+from backend.app.services.artifact_contracts import (
+    artifact_info,
+    build_cache_key,
+    build_experiment_record,
+    build_manifest,
+    build_preflight_report,
+    installed_version,
+    new_run_id,
+    sha256_file,
+    write_json,
+)
+from backend.app.services.index_pipeline import build_faiss_index
+from backend.app.services.media_tools import probe_media
+from backend.app.services.shot_pipeline import (
+    build_shots,
+    detect_pyscenedetect,
+    detect_transnet,
+    extract_representative_frames,
+    merge_boundaries,
+    normalize_video,
+    save_shots,
+)
+from backend.app.services.visual_describer import build_visual_describer
+from backend.app.services.video_type import classify_video_type
+
+
+def new_project(name: str) -> Project:
+    return Project(project_id=uuid.uuid4().hex[:12], name=name.strip() or "未命名项目")
+
+
+def new_video(source_path: str) -> Video:
+    return Video(video_id=uuid.uuid4().hex[:12], source_path=source_path, status=TaskStatus.PENDING)
+
+
+def process_video(project: Project, video: Video, output_root: str | Path) -> dict:
+    """执行归一化、双路切分、代表帧、规则描述和 FAISS 工程索引。"""
+
+    started = time.perf_counter()
+    source = Path(video.source_path)
+    if not source.exists():
+        video.status = TaskStatus.FAILED
+        raise FileNotFoundError(source)
+    run_id = new_run_id()
+    source_hash = sha256_file(source)
+    target_dir = Path(output_root) / project.project_id / video.video_id
+    target_dir.mkdir(parents=True, exist_ok=True)
+    video.status = TaskStatus.RUNNING
+    video.metadata.update(
+        {
+            "schema_version": "0.2",
+            "run_id": run_id,
+            "source_sha256": source_hash,
+            "run_started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        }
+    )
+    stages: list[dict] = []
+    stage_started = time.perf_counter()
+    normalized = target_dir / "normalized.mp4"
+    normalize_video(source, normalized)
+    stages.append({"name": "normalize", "status": "success", "elapsed_seconds": round(time.perf_counter() - stage_started, 3)})
+    metadata = probe_media(normalized)
+    stream = next(item for item in metadata.get("streams", []) if item.get("codec_type") == "video")
+    fps_num, fps_den = (int(part) for part in stream.get("r_frame_rate", "25/1").split("/"))
+    fps = fps_num / fps_den
+    duration = float(metadata.get("format", {}).get("duration", 0))
+    total_frames = max(1, int(round(duration * fps)))
+    stage_started = time.perf_counter()
+    transnet = detect_transnet(normalized)
+    pyscene = detect_pyscenedetect(normalized)
+    boundaries = merge_boundaries(transnet, pyscene)
+    shots = build_shots(boundaries, total_frames, fps)
+    stages.append(
+        {
+            "name": "shot_detection",
+            "status": "success",
+            "elapsed_seconds": round(time.perf_counter() - stage_started, 3),
+            "transnet_count": len(transnet),
+            "pyscenedetect_count": len(pyscene),
+            "merged_boundary_count": len(boundaries),
+        }
+    )
+    stage_started = time.perf_counter()
+    extract_representative_frames(normalized, shots, target_dir / "frames")
+    stages.append(
+        {
+            "name": "representative_frames",
+            "status": "success",
+            "elapsed_seconds": round(time.perf_counter() - stage_started, 3),
+            "frame_count": sum(1 for shot in shots if shot.representative_frame),
+        }
+    )
+    stage_started = time.perf_counter()
+    describer = build_visual_describer()
+    frame_shots = [shot for shot in shots if shot.representative_frame]
+    descriptions = describer.describe([shot.representative_frame for shot in frame_shots])
+    for shot, description in zip(frame_shots, descriptions):
+        shot.description = description.text
+        shot.metadata["visual_provider"] = description.provider
+        shot.metadata["visual_confidence"] = description.confidence
+    stages.append(
+        {
+            "name": "visual_description",
+            "status": "success",
+            "elapsed_seconds": round(time.perf_counter() - stage_started, 3),
+            "provider": describer.provider,
+            "frame_count": len(descriptions),
+        }
+    )
+    shots_path = save_shots(shots, target_dir / "shots.json")
+    frame_paths = [shot.representative_frame for shot in shots if shot.representative_frame]
+    stage_started = time.perf_counter()
+    index_path = build_faiss_index(frame_paths, target_dir / "frames.faiss") if frame_paths else None
+    stages.append(
+        {
+            "name": "vector_index",
+            "status": "success" if index_path else "skipped",
+            "elapsed_seconds": round(time.perf_counter() - stage_started, 3),
+            "provider": "color_histogram_engine_smoke",
+            "frame_count": len(frame_paths),
+        }
+    )
+    has_audio = any(item.get("codec_type") == "audio" for item in metadata.get("streams", []))
+    type_result = classify_video_type(has_audio=has_audio, descriptions=[shot.description or "" for shot in shots])
+    asr_status = "pending_isolated_environment" if has_audio else "skipped_no_audio"
+    cache_key = build_cache_key(
+        source_hash=source_hash,
+        stage="perception",
+        parameters={"representative_frames_per_shot": 3, "detectors": ["transnetv2", "pyscenedetect"]},
+        model_version=(
+            f"transnetv2-pytorch-{installed_version('transnetv2-pytorch')}"
+            f"|scenedetect-{installed_version('scenedetect')}"
+        ),
+    )
+    video.source_path = str(normalized)
+    video.duration_seconds = duration
+    video.width = int(stream.get("width") or 0)
+    video.height = int(stream.get("height") or 0)
+    video.fps = fps
+    video.shots = shots
+    video.status = TaskStatus.SUCCESS
+    elapsed_seconds = round(time.perf_counter() - started, 3)
+    video.metadata.update(
+        {
+            "source_path": str(source),
+            "normalized_path": str(normalized),
+            "shots_path": str(shots_path),
+            "index_path": str(index_path) if index_path else None,
+            "has_audio": has_audio,
+            "asr_status": asr_status,
+            "visual_provider": describer.provider,
+            "visual_status": "local_fallback",
+            "video_type": type_result["label"],
+            "video_type_confidence": type_result["confidence"],
+            "video_type_method": type_result["method"],
+            "cache_key": cache_key,
+            "elapsed_seconds": elapsed_seconds,
+        }
+    )
+    artifacts = [
+        artifact_info(normalized, kind="normalized_video"),
+        artifact_info(shots_path, kind="shots_json"),
+        artifact_info(target_dir / "frames", kind="representative_frames"),
+    ]
+    if index_path:
+        artifacts.append(artifact_info(index_path, kind="vector_index"))
+    manifest = build_manifest(
+        project_id=project.project_id,
+        video_id=video.video_id,
+        run_id=run_id,
+        source_path=source,
+        source_hash=source_hash,
+        stages=stages,
+        artifacts=artifacts,
+        metadata={
+            "duration_seconds": duration,
+            "fps": fps,
+            "width": int(stream.get("width") or 0),
+            "height": int(stream.get("height") or 0),
+            "has_audio": has_audio,
+            "asr_status": asr_status,
+            "visual_provider": describer.provider,
+            "video_type": type_result["label"],
+            "cache_key": cache_key,
+        },
+    )
+    manifest_path = write_json(target_dir / "artifact_manifest.json", manifest)
+    experiment_record = build_experiment_record(
+        project_id=project.project_id,
+        video_id=video.video_id,
+        run_id=run_id,
+        data_role="engineering_development_sample",
+        observed={
+            "duration_seconds": duration,
+            "elapsed_seconds": elapsed_seconds,
+            "shot_count": len(shots),
+            "transnet_count": len(transnet),
+            "pyscenedetect_count": len(pyscene),
+            "representative_frame_count": len(frame_paths),
+            "has_audio": has_audio,
+            "asr_status": asr_status,
+            "visual_provider": describer.provider,
+            "index_provider": "color_histogram_engine_smoke",
+        },
+        notes=[
+            "该记录用于工程复核，不填写边界 F1、字错率、Top-5 命中率或吞吐达标结论",
+            "当前视觉描述和索引仍是开发期降级实现",
+        ],
+    )
+    experiment_path = write_json(target_dir / "experiment_record.json", experiment_record)
+    artifacts.append(artifact_info(experiment_path, kind="experiment_record"))
+    manifest["artifacts"] = artifacts
+    manifest_path = write_json(target_dir / "artifact_manifest.json", manifest)
+    preflight = build_preflight_report(
+        normalized_path=normalized,
+        shots_path=shots_path,
+        frames_dir=target_dir / "frames",
+        index_path=index_path,
+        audio_present=has_audio,
+        asr_status=asr_status,
+        visual_provider=describer.provider,
+        shot_count=len(shots),
+    )
+    preflight_path = write_json(target_dir / "preflight_report.json", preflight)
+    video.metadata.update(
+        {
+            "artifact_manifest_path": str(manifest_path),
+            "experiment_record_path": str(experiment_path),
+            "preflight_report_path": str(preflight_path),
+            "preflight_valid": preflight["valid"],
+            "preflight_issue_count": len(preflight["issues"]),
+            "preflight_warning_count": len(preflight["warnings"]),
+        }
+    )
+    return {
+        "project_id": project.project_id,
+        "video_id": video.video_id,
+        "status": video.status.value,
+        "duration_seconds": duration,
+        "shot_count": len(shots),
+        "has_audio": has_audio,
+        "asr_status": video.metadata["asr_status"],
+        "visual_provider": describer.provider,
+        "video_type": type_result["label"],
+        "video_type_confidence": type_result["confidence"],
+        "run_id": run_id,
+        "cache_key": cache_key,
+        "artifact_manifest": str(manifest_path),
+        "experiment_record": str(experiment_path),
+        "preflight_report": str(preflight_path),
+        "preflight_valid": preflight["valid"],
+        "elapsed_seconds": video.metadata["elapsed_seconds"],
+    }

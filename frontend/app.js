@@ -1,0 +1,164 @@
+const { createApp } = Vue;
+
+createApp({
+  data() {
+    return {
+      busy: false,
+      message: "",
+      messageClass: "",
+      health: { status: "loading", visual_provider: "loading" },
+      projectName: "Mixkit 小样本验证",
+      project: null,
+      selectedFile: null,
+      video: null,
+      shots: [],
+      projectOutput: "",
+      searchQuery: "",
+      searchOutput: "",
+      subtitleText: "[{\"start\":0,\"end\":1.2,\"text\":\"示例字幕\"}]",
+      subtitleStatus: "",
+      sourceDuration: 2,
+      scriptText: JSON.stringify({
+        task: "compose",
+        clips: [
+          { op: "SELECT", start_seconds: 0, end_seconds: 2 },
+          { op: "TRIM", start_seconds: 0, end_seconds: 2 },
+          { op: "EXPORT", format: "mp4" }
+        ]
+      }, null, 2),
+      validationOutput: "",
+      renderOutput: "",
+      visualOutput: "",
+      framePath: "data/real_samples/results/mixkit_sunset_beach_2168/frames/shot_0001.jpg",
+      render: {
+        source: "data/baseline/results/oral_01/normalized.mp4",
+        target: "data/baseline/results/oral_01/web_trim.mp4",
+        start_seconds: 0,
+        end_seconds: 2
+      }
+    };
+  },
+  async mounted() {
+    try {
+      this.health = await fetch("/health").then(response => response.json());
+    } catch (error) {
+      this.setMessage("后端未启动，请先运行 uvicorn。", true);
+    }
+  },
+  methods: {
+    setMessage(text, isError = false) {
+      this.message = text;
+      this.messageClass = isError ? "error" : "ok";
+    },
+    async request(path, options) {
+      const response = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data));
+      return data;
+    },
+    async validateScript() {
+      this.busy = true;
+      try {
+        const script = JSON.parse(this.scriptText);
+        const data = await this.request("/scripts/validate", { method: "POST", body: JSON.stringify({ script, source_duration: this.sourceDuration }) });
+        this.validationOutput = JSON.stringify(data, null, 2);
+        this.setMessage(data.valid ? "脚本通过校验。" : "脚本存在需要修正的问题。", !data.valid);
+      } catch (error) {
+        this.validationOutput = String(error);
+        this.setMessage("脚本 JSON 或接口调用失败。", true);
+      } finally { this.busy = false; }
+    },
+    selectFile(event) {
+      this.selectedFile = event.target.files && event.target.files[0] ? event.target.files[0] : null;
+    },
+    async createProject() {
+      this.busy = true;
+      try {
+        this.project = await this.request("/projects", { method: "POST", body: JSON.stringify({ name: this.projectName }) });
+        this.projectOutput = JSON.stringify(this.project, null, 2);
+        this.setMessage("项目已创建。", false);
+      } catch (error) {
+        this.setMessage("项目创建失败。", true);
+        this.projectOutput = String(error);
+      } finally { this.busy = false; }
+    },
+    async uploadVideo() {
+      if (!this.project || !this.selectedFile) return;
+      this.busy = true;
+      try {
+        const form = new FormData();
+        form.append("file", this.selectedFile);
+        const response = await fetch(`/projects/${this.project.project_id}/videos`, { method: "POST", body: form });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.detail || JSON.stringify(data));
+        this.video = data.video;
+        this.projectOutput = JSON.stringify(data, null, 2);
+        this.setMessage("视频已保存，可以开始处理。", false);
+      } catch (error) {
+        this.setMessage("视频上传失败。", true);
+        this.projectOutput = String(error);
+      } finally { this.busy = false; }
+    },
+    async processVideo() {
+      if (!this.project || !this.video) return;
+      this.busy = true;
+      try {
+        const data = await this.request(`/projects/${this.project.project_id}/videos/${this.video.video_id}/process`, { method: "POST", body: "{}" });
+        this.projectOutput = JSON.stringify(data, null, 2);
+        const shotData = await this.request(`/projects/${this.project.project_id}/videos/${this.video.video_id}/shots`);
+        this.shots = shotData.shots;
+        this.setMessage("视频处理完成，镜头已写入项目状态。", false);
+      } catch (error) {
+        this.setMessage("视频处理失败，请查看后端错误。", true);
+        this.projectOutput = String(error);
+      } finally { this.busy = false; }
+    },
+    async searchProject() {
+      if (!this.project || !this.searchQuery) return;
+      this.busy = true;
+      try {
+        const data = await this.request(`/projects/${this.project.project_id}/search`, { method: "POST", body: JSON.stringify({ query: this.searchQuery, top_k: 5 }) });
+        this.searchOutput = JSON.stringify(data, null, 2);
+        this.setMessage(`检索完成，共返回 ${data.results.length} 个候选镜头。`, false);
+      } catch (error) {
+        this.searchOutput = String(error);
+        this.setMessage("镜头检索失败。", true);
+      } finally { this.busy = false; }
+    },
+    async importSubtitles() {
+      if (!this.project || !this.video) return;
+      this.busy = true;
+      try {
+        const records = JSON.parse(this.subtitleText);
+        const data = await this.request(`/projects/${this.project.project_id}/videos/${this.video.video_id}/subtitles/import`, { method: "POST", body: JSON.stringify({ records }) });
+        this.subtitleStatus = `已保存 ${data.subtitles.length} 条字幕，状态为 ${data.status}`;
+        this.setMessage("字幕已保存。", false);
+      } catch (error) {
+        this.subtitleStatus = String(error);
+        this.setMessage("字幕保存失败。", true);
+      } finally { this.busy = false; }
+    },
+    async renderTrim() {
+      this.busy = true;
+      try {
+        const data = await this.request("/render/trim", { method: "POST", body: JSON.stringify(this.render) });
+        this.renderOutput = JSON.stringify(data, null, 2);
+        this.setMessage("裁剪任务完成。", false);
+      } catch (error) {
+        this.renderOutput = String(error);
+        this.setMessage("裁剪失败，请检查路径和时间范围。", true);
+      } finally { this.busy = false; }
+    },
+    async describeFrame() {
+      this.busy = true;
+      try {
+        const data = await this.request("/visual/describe", { method: "POST", body: JSON.stringify({ frame_paths: [this.framePath] }) });
+        this.visualOutput = JSON.stringify(data, null, 2);
+        this.setMessage("已生成开发期视觉描述。", false);
+      } catch (error) {
+        this.visualOutput = String(error);
+        this.setMessage("视觉描述失败，请检查关键帧路径。", true);
+      } finally { this.busy = false; }
+    }
+  }
+}).mount("#app");
