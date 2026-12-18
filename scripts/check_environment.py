@@ -39,7 +39,7 @@ def main() -> int:
     print(f"平台：{platform.platform()}")
     print(f"FFmpeg：{command_version('ffmpeg', ['-version'])}")
     print(f"NVIDIA 工具：{command_version('nvidia-smi', ['--query-gpu=name', '--format=csv,noheader'])}")
-    for module in ("fastapi", "torch", "whisper", "faster_whisper", "faiss"):
+    for module in ("fastapi", "torch", "whisper", "faster_whisper", "faiss", "open_clip"):
         print(f"模块 {module}：{module_state(module)}")
     return 0
 

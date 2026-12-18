@@ -28,8 +28,10 @@
 - 已完成 6 段真实画面样本验证。
 - 另完成 2 段带音频视频的隔离环境 Faster-Whisper 验证。
 - Edit Script 五类静态校验和 FFmpeg 参数编译链路已具备。
-- 当前测试为 `22 passed`。
-- CLIP 正式特征、云端视觉接口、完整自然语言检索、正式五区 WebUI 和论文级指标实验仍在后续阶段。
+- 阶段 2 已加入 OpenCLIP 图像/文本向量、双 FAISS 索引和按视频类型自适应融合检索。
+- 当前测试为 `26 passed`。
+- 阶段 2 的正式 CLIP 运行需要设置 `VIDEO_ASSISTANT_ENABLE_CLIP=1`，模型权重只保存在本机缓存。
+- 云端视觉接口、完整自然语言剪辑指令、正式五区 WebUI 和论文级指标实验仍在后续阶段。
 
 ## 快速检查
 
@@ -39,9 +41,12 @@ python scripts/check_environment.py
 python -m pytest -q backend/tests
 python -m compileall -q backend scripts
 python scripts/run_stage1_real_perception.py
+$env:VIDEO_ASSISTANT_ENABLE_CLIP = "1"
+python scripts/run_stage2_clip_retrieval.py
 ```
 
 阶段一记录见 `docs/阶段1真实感知实测记录-20261218.md`。
+阶段二记录见 `docs/阶段2检索实现记录.md`。
 
 ## 工作流图
 

@@ -5,6 +5,7 @@
 """
 
 from dataclasses import asdict
+import os
 from pathlib import Path
 import subprocess
 
@@ -33,6 +34,8 @@ def create_app():
     store = ProjectStore(data_root / "projects")
     upload_root = data_root / "uploads"
     processed_root = data_root / "processed"
+    clip_provider = None
+    clip_provider_error = None
 
     app = FastAPI(title="音视频剪辑智能助手", version="0.1.0-skeleton")
 
@@ -44,6 +47,8 @@ def create_app():
             "visual_provider": settings.visual_provider,
             "cloud_visual_configured": False,
             "asr_mode": "isolated_environment_pending",
+            "clip_enabled": os.getenv("VIDEO_ASSISTANT_ENABLE_CLIP", "0") == "1",
+            "clip_provider_error": clip_provider_error,
         }
 
     def load_project_or_404(project_id: str):
@@ -270,11 +275,28 @@ def create_app():
 
     @app.post("/projects/{project_id}/search")
     def search(project_id: str, payload: dict):
+        nonlocal clip_provider, clip_provider_error
         project = load_project_or_404(project_id)
         query = str(payload.get("query", "")).strip()
         if not query:
             raise HTTPException(status_code=422, detail="query 不能为空")
-        return search_project(project, query, int(payload.get("top_k", 5)), payload.get("video_type"))
+        embedding_provider = None
+        if os.getenv("VIDEO_ASSISTANT_ENABLE_CLIP", "0") == "1":
+            if clip_provider is None and clip_provider_error is None:
+                try:
+                    from backend.app.services.clip_embedding import build_clip_provider
+
+                    clip_provider = build_clip_provider()
+                except (OSError, RuntimeError, ValueError) as exc:
+                    clip_provider_error = f"{type(exc).__name__}: {exc}"
+            embedding_provider = clip_provider
+        return search_project(
+            project,
+            query,
+            int(payload.get("top_k", 5)),
+            payload.get("video_type"),
+            embedding_provider,
+        )
 
     @app.post("/projects/{project_id}/scripts")
     def save_script(project_id: str, payload: dict):

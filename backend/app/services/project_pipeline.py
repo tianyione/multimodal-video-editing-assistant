@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 import uuid
 from pathlib import Path
@@ -22,7 +23,8 @@ from backend.app.services.artifact_contracts import (
     sha256_file,
     write_json,
 )
-from backend.app.services.index_pipeline import build_faiss_index
+from backend.app.services.clip_embedding import EmbeddingUnavailableError, build_clip_provider
+from backend.app.services.index_pipeline import build_clip_indices, build_faiss_index
 from backend.app.services.media_tools import probe_media
 from backend.app.services.shot_pipeline import (
     build_shots,
@@ -134,6 +136,52 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
     )
     has_audio = any(item.get("codec_type") == "audio" for item in metadata.get("streams", []))
     type_result = classify_video_type(has_audio=has_audio, descriptions=[shot.description or "" for shot in shots])
+    clip_result = None
+    clip_status = "disabled"
+    clip_error = None
+    if os.getenv("VIDEO_ASSISTANT_ENABLE_CLIP", "0") == "1" and frame_paths:
+        stage_started = time.perf_counter()
+        try:
+            clip_provider = build_clip_provider()
+            clip_result = build_clip_indices(
+                frame_paths,
+                [" ".join(item for item in [shot.description, shot.transcript] if item) for shot in frame_shots],
+                target_dir,
+                clip_provider,
+                record_ids=[shot.shot_id for shot in frame_shots],
+            )
+            for row, shot in enumerate(frame_shots):
+                shot.metadata["clip_index_row"] = row
+            clip_status = "success"
+            stages.append(
+                {
+                    "name": "clip_embedding",
+                    "status": "success",
+                    "elapsed_seconds": round(time.perf_counter() - stage_started, 3),
+                    "provider": clip_provider.metadata,
+                    "frame_count": len(frame_paths),
+                }
+            )
+        except (EmbeddingUnavailableError, OSError, RuntimeError, ValueError) as exc:
+            clip_status = "unavailable"
+            clip_error = f"{type(exc).__name__}: {exc}"
+            stages.append(
+                {
+                    "name": "clip_embedding",
+                    "status": "unavailable",
+                    "elapsed_seconds": round(time.perf_counter() - stage_started, 3),
+                    "error": clip_error,
+                }
+            )
+    else:
+        stages.append(
+            {
+                "name": "clip_embedding",
+                "status": "disabled",
+                "elapsed_seconds": 0.0,
+                "message": "设置 VIDEO_ASSISTANT_ENABLE_CLIP=1 后运行正式 CLIP 编码",
+            }
+        )
     asr_status = "pending_isolated_environment" if has_audio else "skipped_no_audio"
     cache_key = build_cache_key(
         source_hash=source_hash,
@@ -142,6 +190,8 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
         model_version=(
             f"transnetv2-pytorch-{installed_version('transnetv2-pytorch')}"
             f"|scenedetect-{installed_version('scenedetect')}"
+            f"|clip-{clip_status}-"
+            f"{clip_result['metadata']['provider'].get('model_name', 'none') if clip_result else 'none'}"
         ),
     )
     video.source_path = str(normalized)
@@ -158,6 +208,9 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
             "normalized_path": str(normalized),
             "shots_path": str(shots_path),
             "index_path": str(index_path) if index_path else None,
+            "clip_image_index_path": clip_result["image_index_path"] if clip_result else None,
+            "clip_text_index_path": clip_result["text_index_path"] if clip_result else None,
+            "clip_index_metadata_path": clip_result["metadata_path"] if clip_result else None,
             "has_audio": has_audio,
             "asr_status": asr_status,
             "visual_provider": describer.provider,
@@ -194,6 +247,8 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
             "visual_provider": describer.provider,
             "video_type": type_result["label"],
             "cache_key": cache_key,
+            "clip_status": clip_status,
+            "clip_error": clip_error,
         },
     )
     manifest_path = write_json(target_dir / "artifact_manifest.json", manifest)
@@ -213,6 +268,7 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
             "asr_status": asr_status,
             "visual_provider": describer.provider,
             "index_provider": "color_histogram_engine_smoke",
+            "clip_status": clip_status,
         },
         notes=[
             "该记录用于工程复核，不填写边界 F1、字错率、Top-5 命中率或吞吐达标结论",
@@ -221,6 +277,14 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
     )
     experiment_path = write_json(target_dir / "experiment_record.json", experiment_record)
     artifacts.append(artifact_info(experiment_path, kind="experiment_record"))
+    if clip_result:
+        artifacts.extend(
+            [
+                artifact_info(clip_result["image_index_path"], kind="clip_image_index"),
+                artifact_info(clip_result["text_index_path"], kind="clip_text_index"),
+                artifact_info(clip_result["metadata_path"], kind="clip_index_metadata"),
+            ]
+        )
     manifest["artifacts"] = artifacts
     manifest_path = write_json(target_dir / "artifact_manifest.json", manifest)
     preflight = build_preflight_report(
@@ -242,6 +306,8 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
             "preflight_valid": preflight["valid"],
             "preflight_issue_count": len(preflight["issues"]),
             "preflight_warning_count": len(preflight["warnings"]),
+            "clip_status": clip_status,
+            "clip_error": clip_error,
         }
     )
     return {
@@ -255,6 +321,8 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
         "visual_provider": describer.provider,
         "video_type": type_result["label"],
         "video_type_confidence": type_result["confidence"],
+        "clip_status": clip_status,
+        "clip_error": clip_error,
         "run_id": run_id,
         "cache_key": cache_key,
         "artifact_manifest": str(manifest_path),

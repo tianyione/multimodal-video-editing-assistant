@@ -12,10 +12,14 @@ models:
   speech_recognition: "faster-whisper"
   speech_environment: "video-assistant-asr"
   visual_embedding: "clip"
+  clip_model: "ViT-B-32"
+  clip_pretrained: "openai"
+  clip_device: "cpu"
   index: "faiss"
 
 runtime:
   allow_cloud_visual: false
+  enable_clip: false
   cache_enabled: true
   load_models_serially: true
 

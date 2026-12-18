@@ -51,6 +51,7 @@ def test_project_upload_process_shots_and_search_round_trip():
         assert processed.status_code == 200
         assert processed.json()["status"] == "success"
         assert processed.json()["run_id"]
+        assert processed.json()["clip_status"] == "disabled"
         assert processed.json()["preflight_valid"] is True
         artifacts = client.get(f"/projects/{project_id}/videos/{video_id}/artifacts")
         assert artifacts.status_code == 200

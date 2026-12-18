@@ -1,0 +1,108 @@
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from backend.app.domain.models import Project, Shot, Video
+from backend.app.services.index_pipeline import build_clip_indices, search_faiss_index
+from backend.app.services import project_pipeline
+from backend.app.services.project_pipeline import new_project, new_video, process_video
+from backend.app.services.search_pipeline import search_project
+
+
+class FakeEmbeddingProvider:
+    metadata = {
+        "provider": "fake_test_provider",
+        "model_name": "test-vectors",
+        "pretrained": "fixture",
+        "library": "test",
+        "library_version": "1",
+        "device": "cpu",
+        "dimension": 2,
+        "normalized": True,
+    }
+
+    def _vector(self, value: str) -> list[float]:
+        value = str(value).lower()
+        return [1.0, 0.0] if "red" in value else [0.0, 1.0]
+
+    def encode_images(self, frame_paths):
+        return np.asarray([self._vector(Path(path).stem) for path in frame_paths], dtype="float32")
+
+    def encode_texts(self, texts):
+        return np.asarray([self._vector(text) for text in texts], dtype="float32")
+
+
+def test_clip_indices_round_trip_and_metadata(tmp_path: Path):
+    provider = FakeEmbeddingProvider()
+    result = build_clip_indices(
+        ["red.jpg", "blue.jpg"],
+        ["red scene", "blue scene"],
+        tmp_path,
+        provider,
+        record_ids=["s1", "s2"],
+    )
+
+    assert result["metadata"]["metric"] == "inner_product"
+    assert result["metadata"]["record_ids"] == ["s1", "s2"]
+    hits = search_faiss_index(result["image_index_path"], provider.encode_texts(["red"]), top_k=1)
+    assert hits[0]["row"] == 0
+    assert hits[0]["score"] > 0.99
+
+
+def test_clip_fused_search_uses_video_type_weights(tmp_path: Path):
+    provider = FakeEmbeddingProvider()
+    indices = build_clip_indices(
+        ["red.jpg", "blue.jpg"],
+        ["red scene", "blue scene"],
+        tmp_path,
+        provider,
+        record_ids=["s1", "s2"],
+    )
+    project = Project(
+        project_id="p1",
+        name="测试",
+        videos=[
+            Video(
+                video_id="v1",
+                source_path="video.mp4",
+                metadata={
+                    "video_type": "scenery",
+                    "clip_image_index_path": indices["image_index_path"],
+                    "clip_text_index_path": indices["text_index_path"],
+                    "clip_index_metadata_path": indices["metadata_path"],
+                },
+                shots=[
+                    Shot("s1", 0, 2, description="红色画面"),
+                    Shot("s2", 2, 4, description="蓝色画面"),
+                ],
+            )
+        ],
+    )
+
+    result = search_project(project, "red", embedding_provider=provider)
+
+    assert result["strategy"] == "clip_fused"
+    assert result["results"][0]["shot_id"] == "s1"
+    assert result["results"][0]["weights"] == {"text": 0.3, "image": 0.7}
+    assert result["results"][0]["image_score"] > result["results"][1]["image_score"]
+
+
+def test_project_pipeline_records_clip_artifacts_when_enabled(tmp_path: Path, monkeypatch):
+    source = Path("data/baseline/raw/scenery_01.mp4")
+    if not source.exists():
+        pytest.skip("本地阶段 0 媒体样本未提供")
+    provider = FakeEmbeddingProvider()
+    monkeypatch.setenv("VIDEO_ASSISTANT_ENABLE_CLIP", "1")
+    monkeypatch.setattr(project_pipeline, "build_clip_provider", lambda: provider)
+    project = new_project("阶段二处理测试")
+    video = new_video(str(source))
+    project.videos.append(video)
+
+    result = process_video(project, video, tmp_path)
+
+    assert result["clip_status"] == "success"
+    assert Path(video.metadata["clip_image_index_path"]).exists()
+    assert Path(video.metadata["clip_text_index_path"]).exists()
+    search = search_project(project, "blue", embedding_provider=provider)
+    assert search["strategy"] == "clip_fused"

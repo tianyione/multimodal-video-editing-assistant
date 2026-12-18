@@ -1,16 +1,19 @@
-"""镜头文本检索的开发期降级实现。
+"""镜头检索。
 
-正式方案使用文本向量与 CLIP 图像向量融合。当前环境没有接入 CLIP 时，
-这里使用镜头描述、转写文本和查询词重叠，返回可解释的 lexical_fallback 结果。
+阶段 2 优先使用 CLIP 文本/图像向量融合。没有可用 CLIP 索引时，保留可解释
+的词法降级策略，确保已有 API 和阶段 0/1 结果仍然可用。
 """
 
 from __future__ import annotations
 
+import json
 import re
-from dataclasses import asdict
-from typing import Iterable
+from pathlib import Path
 
 from backend.app.domain.models import Project, Shot, Video
+from backend.app.services.clip_embedding import EmbeddingProvider
+from backend.app.services.index_pipeline import load_faiss_index
+from backend.app.services.video_type import retrieval_weights
 
 
 def _tokens(text: str) -> set[str]:
@@ -40,7 +43,104 @@ def _score(query: str, shot: Shot, video_type: str | None = None) -> float:
     return round(min(1.0, 0.65 * transcript_overlap + 0.25 * overlap + 0.10 * exact), 6)
 
 
-def search_project(project: Project, query: str, top_k: int = 5, video_type: str | None = None) -> dict:
+def search_project(
+    project: Project,
+    query: str,
+    top_k: int = 5,
+    video_type: str | None = None,
+    embedding_provider: EmbeddingProvider | None = None,
+) -> dict:
+    if embedding_provider is not None:
+        clip_result = search_project_clip(project, query, embedding_provider, top_k, video_type)
+        if clip_result["results"]:
+            return clip_result
+    return search_project_lexical(project, query, top_k, video_type)
+
+
+def search_project_clip(
+    project: Project,
+    query: str,
+    embedding_provider: EmbeddingProvider,
+    top_k: int = 5,
+    video_type: str | None = None,
+) -> dict:
+    """使用已经落盘的 CLIP 图像/文本索引执行融合检索。"""
+
+    query_vectors = embedding_provider.encode_texts([query])
+    if query_vectors.shape[0] != 1:
+        raise ValueError("CLIP 查询向量数量不正确")
+    rows = []
+    for video in project.videos:
+        current_type = video.metadata.get("video_type", "oral")
+        if video_type and current_type != video_type:
+            continue
+        index_metadata_path = video.metadata.get("clip_index_metadata_path")
+        image_index_path = video.metadata.get("clip_image_index_path")
+        text_index_path = video.metadata.get("clip_text_index_path")
+        if not index_metadata_path or not image_index_path or not text_index_path:
+            continue
+        try:
+            metadata = json.loads(_read_path(index_metadata_path).read_text(encoding="utf-8"))
+            image_index = load_faiss_index(_read_path(image_index_path))
+            text_index = load_faiss_index(_read_path(text_index_path))
+        except (OSError, ValueError, json.JSONDecodeError):
+            continue
+        if image_index.ntotal != text_index.ntotal:
+            continue
+        image_scores, image_rows = image_index.search(query_vectors.astype("float32"), image_index.ntotal)
+        text_scores, text_rows = text_index.search(query_vectors.astype("float32"), text_index.ntotal)
+        image_by_row = {
+            int(row): float(score)
+            for row, score in zip(image_rows[0].tolist(), image_scores[0].tolist())
+            if row >= 0
+        }
+        text_by_row = {
+            int(row): float(score)
+            for row, score in zip(text_rows[0].tolist(), text_scores[0].tolist())
+            if row >= 0
+        }
+        weights = retrieval_weights(current_type)
+        record_ids = list(metadata.get("record_ids") or [])
+        shot_by_id = {shot.shot_id: shot for shot in video.shots}
+        for row in range(image_index.ntotal):
+            shot_id = record_ids[row] if row < len(record_ids) else f"shot_{row + 1:04d}"
+            shot = shot_by_id.get(shot_id)
+            if shot is None:
+                continue
+            image_score = image_by_row.get(row, 0.0)
+            text_score = text_by_row.get(row, 0.0)
+            fused_score = weights["text"] * text_score + weights["image"] * image_score
+            rows.append(
+                {
+                    "video_id": video.video_id,
+                    "shot_id": shot.shot_id,
+                    "score": round(float(fused_score), 6),
+                    "text_score": round(text_score, 6),
+                    "image_score": round(image_score, 6),
+                    "start_seconds": shot.start_seconds,
+                    "end_seconds": shot.end_seconds,
+                    "representative_frame": shot.representative_frame,
+                    "description": shot.description,
+                    "transcript": shot.transcript,
+                    "video_type": current_type,
+                    "weights": weights,
+                    "strategy": "clip_fused",
+                }
+            )
+    rows.sort(key=lambda item: (-item["score"], item["video_id"], item["shot_id"]))
+    return {
+        "query": query,
+        "strategy": "clip_fused",
+        "weight_policy": {
+            label: retrieval_weights(label)
+            for label in ("oral", "interview", "scenery")
+        },
+        "provider": embedding_provider.metadata,
+        "results": rows[: max(1, top_k)],
+    }
+
+
+def search_project_lexical(project: Project, query: str, top_k: int = 5, video_type: str | None = None) -> dict:
     rows = []
     for video in project.videos:
         if video_type and video.metadata.get("video_type") != video_type:
@@ -67,6 +167,14 @@ def search_project(project: Project, query: str, top_k: int = 5, video_type: str
     return {
         "query": query,
         "strategy": "lexical_fallback",
-        "weight_policy": {"oral": {"text": 0.7, "image": 0.3}, "interview": {"text": 0.7, "image": 0.3}, "scenery": {"text": 0.3, "image": 0.7}},
+        "weight_policy": {
+            label: retrieval_weights(label)
+            for label in ("oral", "interview", "scenery")
+        },
         "results": rows[: max(1, top_k)],
     }
+
+
+def _read_path(value: str | Path) -> Path:
+    path = Path(value)
+    return path if path.is_absolute() else Path.cwd() / path

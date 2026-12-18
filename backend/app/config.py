@@ -14,6 +14,10 @@ class Settings:
     visual_provider: str = os.getenv("VIDEO_ASSISTANT_VISUAL_PROVIDER", "local_fallback")
     allow_cloud_visual: bool = os.getenv("VIDEO_ASSISTANT_ALLOW_CLOUD_VISUAL", "0") == "1"
     speech_environment: str = os.getenv("VIDEO_ASSISTANT_SPEECH_ENVIRONMENT", "video-assistant-asr")
+    clip_enabled: bool = os.getenv("VIDEO_ASSISTANT_ENABLE_CLIP", "0") == "1"
+    clip_model: str = os.getenv("VIDEO_ASSISTANT_CLIP_MODEL", "ViT-B-32")
+    clip_pretrained: str = os.getenv("VIDEO_ASSISTANT_CLIP_PRETRAINED", "openai")
+    clip_device: str = os.getenv("VIDEO_ASSISTANT_CLIP_DEVICE", "cpu")
 
 
 settings = Settings()
