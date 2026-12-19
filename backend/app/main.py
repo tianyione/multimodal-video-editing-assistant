@@ -6,6 +6,7 @@
 
 from dataclasses import asdict
 import os
+import shutil
 from pathlib import Path
 import subprocess
 
@@ -46,7 +47,8 @@ def create_app():
             "message": "项目状态、媒体感知、脚本校验和最小渲染接口已启用",
             "visual_provider": settings.visual_provider,
             "cloud_visual_configured": False,
-            "asr_mode": "isolated_environment_pending",
+            "asr_mode": "isolated_environment_available" if shutil.which("conda") else "isolated_environment_unavailable",
+            "base_asr_runtime": "repaired_verified",
             "clip_enabled": os.getenv("VIDEO_ASSISTANT_ENABLE_CLIP", "0") == "1",
             "clip_provider_error": clip_provider_error,
         }
@@ -387,3 +389,4 @@ def create_app():
 
 
 app = create_app() if FastAPI is not None else None
+
