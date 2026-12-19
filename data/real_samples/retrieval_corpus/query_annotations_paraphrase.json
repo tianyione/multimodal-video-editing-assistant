@@ -1,0 +1,61 @@
+{
+  "schema_version": "retrieval-query-annotation-0.1",
+  "data_role": "engineering_development_sample",
+  "annotator": "徐凌锋",
+  "created_at": "2026-12-19",
+  "annotation_policy": "改写查询尽量避开人工画面描述中的完整原文，用于检查重排对查询改写的敏感性",
+  "queries": [
+    {
+      "id": "paraphrase_q001",
+      "query": "找工作的男子和桌边交流",
+      "split": "development_paraphrase",
+      "relevant": ["mixkit_interview_job_6052/shot_0001"]
+    },
+    {
+      "id": "paraphrase_q002",
+      "query": "女性记录求职者回答",
+      "split": "development_paraphrase",
+      "relevant": ["mixkit_interview_office_5660/shot_0001"]
+    },
+    {
+      "id": "paraphrase_q003",
+      "query": "绿色自然环境中的流水景象",
+      "split": "development_paraphrase",
+      "relevant": ["mixkit_waterfall_forest_2213/shot_0001"]
+    },
+    {
+      "id": "paraphrase_q004",
+      "query": "海面棕榈树映着晚霞",
+      "split": "development_paraphrase",
+      "relevant": ["mixkit_sunset_beach_2168/shot_0001"]
+    },
+    {
+      "id": "paraphrase_q005",
+      "query": "室内人物持续进行谈话",
+      "split": "validation_paraphrase",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0001",
+        "wikimedia_wikipedia20_darya_avner/shot_0002",
+        "wikimedia_wikipedia20_darya_avner/shot_0003",
+        "wikimedia_wikipedia20_darya_avner/shot_0004",
+        "wikimedia_wikipedia20_darya_avner/shot_0005",
+        "wikimedia_wikipedia20_darya_avner/shot_0006",
+        "wikimedia_wikipedia20_darya_avner/shot_0007",
+        "wikimedia_wikipedia20_darya_avner/shot_0008",
+        "wikimedia_wikipedia20_darya_avner/shot_0009",
+        "wikimedia_wp25post1/shot_0001",
+        "wikimedia_wp25post1/shot_0002",
+        "wikimedia_wp25post1/shot_0003",
+        "wikimedia_wp25post1/shot_0004",
+        "wikimedia_wp25post1/shot_0005",
+        "wikimedia_wp25post1/shot_0006",
+        "wikimedia_wp25post1/shot_0007",
+        "wikimedia_wp25post1/shot_0008",
+        "wikimedia_wp25post1/shot_0009",
+        "wikimedia_wp25post1/shot_0010",
+        "wikimedia_wp25post1/shot_0011"
+      ]
+    }
+  ]
+}
+
