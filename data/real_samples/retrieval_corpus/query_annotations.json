@@ -8,26 +8,31 @@
     {
       "id": "corpus_q001",
       "query": "求职面试",
+      "split": "development",
       "relevant": ["mixkit_interview_job_6052/shot_0001"]
     },
     {
       "id": "corpus_q002",
       "query": "办公室面试",
+      "split": "development",
       "relevant": ["mixkit_interview_office_5660/shot_0001"]
     },
     {
       "id": "corpus_q003",
       "query": "森林瀑布",
+      "split": "development",
       "relevant": ["mixkit_waterfall_forest_2213/shot_0001"]
     },
     {
       "id": "corpus_q004",
       "query": "海边日落",
+      "split": "validation",
       "relevant": ["mixkit_sunset_beach_2168/shot_0001"]
     },
     {
       "id": "corpus_q005",
       "query": "室内访谈对话",
+      "split": "validation",
       "relevant": [
         "wikimedia_wikipedia20_darya_avner/shot_0001",
         "wikimedia_wikipedia20_darya_avner/shot_0002",
