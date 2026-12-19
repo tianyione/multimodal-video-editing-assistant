@@ -9,6 +9,7 @@ data/projects/
 models/
 data/real_samples/multishot/sources/
 data/real_samples/multishot/results/
+data/real_samples/multishot/multishot_real_sample_report.json
 data/cache/multishot_clip/
 
 # 本地素材、媒体和导出的帧不上传到公共仓库
