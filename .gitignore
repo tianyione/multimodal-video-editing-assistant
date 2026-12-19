@@ -11,6 +11,9 @@ data/real_samples/multishot/sources/
 data/real_samples/multishot/results/
 data/real_samples/multishot/multishot_real_sample_report.json
 data/cache/multishot_clip/
+data/real_samples/retrieval_corpus/results/
+data/real_samples/retrieval_corpus/manifest.json
+data/cache/retrieval_corpus_clip/
 
 # 本地素材、媒体和导出的帧不上传到公共仓库
 data/**/*.mp4
@@ -28,4 +31,6 @@ AGENTS.md
 docs/实习项目资料/
 backups/
 
+data/real_samples/stage1_results/asr_main_recheck/
+data/real_samples/stage1_results/asr_isolated_recheck/
 
