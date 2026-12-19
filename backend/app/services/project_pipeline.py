@@ -7,11 +7,12 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import time
 import uuid
 from pathlib import Path
 
-from backend.app.domain.models import Project, TaskStatus, Video
+from backend.app.domain.models import Project, Shot, Subtitle, TaskStatus, Video
 from backend.app.services.artifact_contracts import (
     artifact_info,
     build_cache_key,
@@ -25,6 +26,7 @@ from backend.app.services.artifact_contracts import (
 )
 from backend.app.services.clip_embedding import EmbeddingUnavailableError, build_clip_provider
 from backend.app.services.index_pipeline import build_clip_indices, build_faiss_index
+from backend.app.services.isolated_asr import run_isolated_asr
 from backend.app.services.media_tools import probe_media
 from backend.app.services.shot_pipeline import (
     build_shots,
@@ -45,6 +47,29 @@ def new_project(name: str) -> Project:
 
 def new_video(source_path: str) -> Video:
     return Video(video_id=uuid.uuid4().hex[:12], source_path=source_path, status=TaskStatus.PENDING)
+
+
+def assign_transcripts_to_shots(shots: list[Shot], records: list[dict]) -> None:
+    """把带时间戳的 ASR 片段按最大时间重叠聚合到镜头文本表示。"""
+
+    grouped: list[list[str]] = [[] for _ in shots]
+    for record in records:
+        text = str(record.get("text", "")).strip()
+        if not text:
+            continue
+        start = float(record.get("start", 0))
+        end = float(record.get("end", start))
+        overlaps = []
+        for index, shot in enumerate(shots):
+            overlap = min(end, shot.end_seconds) - max(start, shot.start_seconds)
+            if overlap > 0:
+                overlaps.append((overlap, index))
+        if overlaps:
+            # 跨边界的字幕只归入重叠最长的镜头，避免检索文本重复计分。
+            _, target_index = sorted(overlaps, key=lambda item: (-round(item[0], 6), item[1]))[0]
+            grouped[target_index].append(text)
+    for shot, pieces in zip(shots, grouped):
+        shot.transcript = " ".join(pieces) or None
 
 
 def process_video(project: Project, video: Video, output_root: str | Path) -> dict:
@@ -121,6 +146,51 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
             "frame_count": len(descriptions),
         }
     )
+    has_audio = any(item.get("codec_type") == "audio" for item in metadata.get("streams", []))
+    asr_status = "skipped_no_audio"
+    asr_error = None
+    asr_records: list[dict] = []
+    asr_model = os.getenv("VIDEO_ASSISTANT_ASR_MODEL", "tiny")
+    asr_language = os.getenv("VIDEO_ASSISTANT_ASR_LANGUAGE") or None
+    asr_stage_started = time.perf_counter()
+    if has_audio:
+        if os.getenv("VIDEO_ASSISTANT_RUN_ISOLATED_ASR", "0") == "1":
+            try:
+                asr_records = run_isolated_asr(
+                    normalized,
+                    target_dir / "asr",
+                    model=asr_model,
+                    language=asr_language,
+                )
+                video.subtitles = [
+                    Subtitle(
+                        subtitle_id=f"sub_{index:04d}",
+                        text=str(record.get("text", "")).strip(),
+                        start_seconds=float(record["start"]),
+                        end_seconds=float(record["end"]),
+                        words=list(record.get("words", [])),
+                    )
+                    for index, record in enumerate(asr_records, start=1)
+                    if str(record.get("text", "")).strip()
+                ]
+                assign_transcripts_to_shots(shots, asr_records)
+                asr_status = "success_isolated_environment"
+            except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as exc:
+                asr_status = "failed_isolated_environment"
+                asr_error = f"{type(exc).__name__}: {exc}"
+        else:
+            asr_status = "pending_isolated_environment"
+    stages.append(
+        {
+            "name": "asr_subtitles",
+            "status": asr_status,
+            "elapsed_seconds": round(time.perf_counter() - asr_stage_started, 3),
+            "model": asr_model if has_audio else None,
+            "language": asr_language,
+            "segment_count": len(asr_records),
+            "error": asr_error,
+        }
+    )
     shots_path = save_shots(shots, target_dir / "shots.json")
     frame_paths = [shot.representative_frame for shot in shots if shot.representative_frame]
     stage_started = time.perf_counter()
@@ -134,8 +204,11 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
             "frame_count": len(frame_paths),
         }
     )
-    has_audio = any(item.get("codec_type") == "audio" for item in metadata.get("streams", []))
-    type_result = classify_video_type(has_audio=has_audio, descriptions=[shot.description or "" for shot in shots])
+    type_result = classify_video_type(
+        has_audio=has_audio,
+        descriptions=[shot.description or "" for shot in shots],
+        transcript=" ".join(shot.transcript or "" for shot in shots),
+    )
     clip_result = None
     clip_status = "disabled"
     clip_error = None
@@ -182,11 +255,15 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
                 "message": "设置 VIDEO_ASSISTANT_ENABLE_CLIP=1 后运行正式 CLIP 编码",
             }
         )
-    asr_status = "pending_isolated_environment" if has_audio else "skipped_no_audio"
     cache_key = build_cache_key(
         source_hash=source_hash,
         stage="perception",
-        parameters={"representative_frames_per_shot": 3, "detectors": ["transnetv2", "pyscenedetect"]},
+        parameters={
+            "representative_frames_per_shot": 3,
+            "detectors": ["transnetv2", "pyscenedetect"],
+            "asr_model": asr_model if has_audio else None,
+            "asr_enabled": os.getenv("VIDEO_ASSISTANT_RUN_ISOLATED_ASR", "0") == "1",
+        },
         model_version=(
             f"transnetv2-pytorch-{installed_version('transnetv2-pytorch')}"
             f"|scenedetect-{installed_version('scenedetect')}"
@@ -213,6 +290,8 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
             "clip_index_metadata_path": clip_result["metadata_path"] if clip_result else None,
             "has_audio": has_audio,
             "asr_status": asr_status,
+            "asr_error": asr_error,
+            "subtitle_count": len(video.subtitles),
             "visual_provider": describer.provider,
             "visual_status": "local_fallback",
             "video_type": type_result["label"],
@@ -227,6 +306,13 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
         artifact_info(shots_path, kind="shots_json"),
         artifact_info(target_dir / "frames", kind="representative_frames"),
     ]
+    if asr_status == "success_isolated_environment":
+        for path, kind in (
+            (target_dir / "asr" / "transcript.json", "asr_transcript"),
+            (target_dir / "asr" / "subtitle.srt", "subtitle_srt"),
+        ):
+            if path.exists():
+                artifacts.append(artifact_info(path, kind=kind))
     if index_path:
         artifacts.append(artifact_info(index_path, kind="vector_index"))
     manifest = build_manifest(
@@ -244,6 +330,7 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
             "height": int(stream.get("height") or 0),
             "has_audio": has_audio,
             "asr_status": asr_status,
+            "asr_error": asr_error,
             "visual_provider": describer.provider,
             "video_type": type_result["label"],
             "cache_key": cache_key,
@@ -266,6 +353,7 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
             "representative_frame_count": len(frame_paths),
             "has_audio": has_audio,
             "asr_status": asr_status,
+            "subtitle_count": len(video.subtitles),
             "visual_provider": describer.provider,
             "index_provider": "color_histogram_engine_smoke",
             "clip_status": clip_status,
@@ -273,6 +361,7 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
         notes=[
             "该记录用于工程复核，不填写边界 F1、字错率、Top-5 命中率或吞吐达标结论",
             "当前视觉描述和索引仍是开发期降级实现",
+            "ASR 只有在显式设置 VIDEO_ASSISTANT_RUN_ISOLATED_ASR=1 时才会加入处理流程",
         ],
     )
     experiment_path = write_json(target_dir / "experiment_record.json", experiment_record)
@@ -318,6 +407,8 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
         "shot_count": len(shots),
         "has_audio": has_audio,
         "asr_status": video.metadata["asr_status"],
+        "asr_error": asr_error,
+        "subtitle_count": len(video.subtitles),
         "visual_provider": describer.provider,
         "video_type": type_result["label"],
         "video_type_confidence": type_result["confidence"],
@@ -331,3 +422,4 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
         "preflight_valid": preflight["valid"],
         "elapsed_seconds": video.metadata["elapsed_seconds"],
     }
+
