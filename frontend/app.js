@@ -7,6 +7,7 @@ createApp({
       message: "",
       messageClass: "",
       health: { status: "loading", visual_provider: "loading" },
+      processingStatus: null,
       projectName: "Mixkit 小样本验证",
       project: null,
       selectedFile: null,
@@ -17,6 +18,8 @@ createApp({
       searchOutput: "",
       subtitleText: "[{\"start\":0,\"end\":1.2,\"text\":\"示例字幕\"}]",
       subtitleStatus: "",
+      subtitleRows: [],
+      scriptSaved: "",
       sourceDuration: 2,
       scriptText: JSON.stringify({
         task: "compose",
@@ -107,11 +110,40 @@ createApp({
         this.projectOutput = JSON.stringify(data, null, 2);
         const shotData = await this.request(`/projects/${this.project.project_id}/videos/${this.video.video_id}/shots`);
         this.shots = shotData.shots;
+        await this.refreshStatus();
+        await this.loadSubtitles();
         this.setMessage("视频处理完成，镜头已写入项目状态。", false);
       } catch (error) {
         this.setMessage("视频处理失败，请查看后端错误。", true);
         this.projectOutput = String(error);
       } finally { this.busy = false; }
+    },
+    async refreshStatus() {
+      if (!this.project || !this.video) return;
+      try {
+        this.processingStatus = await this.request(`/projects/${this.project.project_id}/videos/${this.video.video_id}/status`);
+      } catch (error) {
+        this.setMessage("处理状态读取失败。", true);
+      }
+    },
+    async transcribeVideo() {
+      if (!this.project || !this.video) return;
+      this.busy = true;
+      try {
+        const data = await this.request(`/projects/${this.project.project_id}/videos/${this.video.video_id}/transcribe`, { method: "POST", body: "{}" });
+        this.subtitleStatus = `${data.status}${data.segments === undefined ? "" : `，${data.segments} 条字幕`}`;
+        await this.loadSubtitles();
+        await this.refreshStatus();
+        this.setMessage(data.status === "success_isolated_environment" ? "字幕生成完成。" : data.message || "字幕任务已更新。", false);
+      } catch (error) {
+        this.subtitleStatus = String(error);
+        this.setMessage("字幕生成失败。", true);
+      } finally { this.busy = false; }
+    },
+    async loadSubtitles() {
+      if (!this.project || !this.video) return;
+      const data = await this.request(`/projects/${this.project.project_id}/videos/${this.video.video_id}/subtitles`);
+      this.subtitleRows = data.subtitles || [];
     },
     async searchProject() {
       if (!this.project || !this.searchQuery) return;
@@ -132,10 +164,34 @@ createApp({
         const records = JSON.parse(this.subtitleText);
         const data = await this.request(`/projects/${this.project.project_id}/videos/${this.video.video_id}/subtitles/import`, { method: "POST", body: JSON.stringify({ records }) });
         this.subtitleStatus = `已保存 ${data.subtitles.length} 条字幕，状态为 ${data.status}`;
+        this.subtitleRows = data.subtitles || [];
         this.setMessage("字幕已保存。", false);
       } catch (error) {
         this.subtitleStatus = String(error);
         this.setMessage("字幕保存失败。", true);
+      } finally { this.busy = false; }
+    },
+    async saveSubtitle(subtitle) {
+      if (!this.project || !this.video) return;
+      this.busy = true;
+      try {
+        await this.request(`/projects/${this.project.project_id}/videos/${this.video.video_id}/subtitles/${subtitle.subtitle_id}`, { method: "PUT", body: JSON.stringify({ text: subtitle.text }) });
+        this.setMessage("字幕修改已保存并生成快照。", false);
+      } catch (error) {
+        this.setMessage("字幕修改失败。", true);
+      } finally { this.busy = false; }
+    },
+    async saveScript() {
+      if (!this.project) return;
+      this.busy = true;
+      try {
+        const script = JSON.parse(this.scriptText);
+        const data = await this.request(`/projects/${this.project.project_id}/scripts`, { method: "POST", body: JSON.stringify({ script }) });
+        this.scriptSaved = `已保存脚本版本 ${data.version}`;
+        this.setMessage("剪辑脚本版本已保存。", false);
+      } catch (error) {
+        this.scriptSaved = String(error);
+        this.setMessage("脚本保存失败。", true);
       } finally { this.busy = false; }
     },
     async renderTrim() {
@@ -162,3 +218,4 @@ createApp({
     }
   }
 }).mount("#app");
+
