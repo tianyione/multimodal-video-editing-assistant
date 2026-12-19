@@ -28,6 +28,10 @@
       .ok { color: #166534; }
       .error { color: #b91c1c; }
       .hint { color: #64748b; font-size: 13px; line-height: 1.6; }
+      .progress { height: 8px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin: 10px 0; }
+      .progress > span { display: block; height: 100%; background: #16a34a; transition: width .2s ease; }
+      .subtitle-row { border-top: 1px solid #e2e8f0; padding: 8px 0; }
+      .subtitle-row input { margin: 3px 0; }
     </style>
   </head>
   <body>
@@ -37,7 +41,11 @@
         <p>阶段 0 工程联调页面。当前视觉能力使用本地规则替代器，云端接口尚未接通。</p>
       </header>
       <main>
-        <p class="status">{{ health.status }} · 视觉 {{ health.visual_provider }}</p>
+        <p class="status">{{ health.status }} · 视觉 {{ health.visual_provider }} · ASR {{ health.asr_mode }}</p>
+        <div v-if="processingStatus" class="hint">
+          处理状态：{{ processingStatus.status }} · {{ processingStatus.current_stage }} · {{ processingStatus.progress }}%
+          <div class="progress"><span :style="{ width: `${processingStatus.progress}%` }"></span></div>
+        </div>
         <div class="grid">
           <section class="card">
             <h2>项目与视频</h2>
@@ -49,6 +57,8 @@
             <input type="file" accept="video/mp4,video/x-matroska,video/quicktime" @change="selectFile" />
             <button :disabled="busy || !project || !selectedFile" @click="uploadVideo">上传视频</button>
             <button class="secondary" :disabled="busy || !video" @click="processVideo">处理视频</button>
+            <button class="secondary" :disabled="busy || !video" @click="refreshStatus">刷新状态</button>
+            <button class="secondary" :disabled="busy || !video" @click="transcribeVideo">生成字幕</button>
             <pre v-if="projectOutput">{{ projectOutput }}</pre>
             <div v-if="shots.length" class="hint">
               <strong>镜头列表</strong>
@@ -62,6 +72,8 @@
             <label>素材时长，秒</label>
             <input v-model.number="sourceDuration" type="number" min="0" step="0.1" />
             <button :disabled="busy" @click="validateScript">校验脚本</button>
+            <button class="secondary" :disabled="busy || !project" @click="saveScript">保存脚本版本</button>
+            <p v-if="scriptSaved" class="hint">{{ scriptSaved }}</p>
             <pre v-if="validationOutput">{{ validationOutput }}</pre>
           </section>
           <section class="card">
@@ -96,6 +108,14 @@
             <textarea v-model="subtitleText" placeholder='[{"start":0,"end":1.2,"text":"示例字幕"}]'></textarea>
             <button class="secondary" :disabled="busy || !project || !video" @click="importSubtitles">保存字幕</button>
             <p v-if="subtitleStatus" class="hint">{{ subtitleStatus }}</p>
+            <div v-if="subtitleRows.length" class="hint">
+              <strong>当前字幕</strong>
+              <div v-for="subtitle in subtitleRows" :key="subtitle.subtitle_id" class="subtitle-row">
+                {{ subtitle.start_seconds.toFixed(2) }}s - {{ subtitle.end_seconds.toFixed(2) }}s
+                <input v-model="subtitle.text" />
+                <button class="secondary" :disabled="busy" @click="saveSubtitle(subtitle)">保存这一条</button>
+              </div>
+            </div>
           </section>
         </div>
         <p v-if="message" :class="messageClass">{{ message }}</p>
@@ -104,3 +124,4 @@
     <script src="/app.js"></script>
   </body>
 </html>
+
