@@ -82,10 +82,46 @@ def test_clip_fused_search_uses_video_type_weights(tmp_path: Path):
 
     result = search_project(project, "red", embedding_provider=provider)
 
-    assert result["strategy"] == "clip_fused"
+    assert result["strategy"] == "clip_fused_lexical_rerank"
     assert result["results"][0]["shot_id"] == "s1"
     assert result["results"][0]["weights"] == {"text": 0.3, "image": 0.7}
     assert result["results"][0]["image_score"] > result["results"][1]["image_score"]
+
+
+def test_clip_fused_search_reranks_explicit_description_match(tmp_path: Path):
+    provider = FakeEmbeddingProvider()
+    indices = build_clip_indices(
+        ["red.jpg", "blue.jpg"],
+        ["办公室面试", "森林瀑布"],
+        tmp_path,
+        provider,
+        record_ids=["s1", "s2"],
+    )
+    project = Project(
+        project_id="p2",
+        name="检索重排测试",
+        videos=[
+            Video(
+                video_id="v2",
+                source_path="video.mp4",
+                metadata={
+                    "video_type": "scenery",
+                    "clip_image_index_path": indices["image_index_path"],
+                    "clip_text_index_path": indices["text_index_path"],
+                    "clip_index_metadata_path": indices["metadata_path"],
+                },
+                shots=[
+                    Shot("s1", 0, 2, description="办公室面试"),
+                    Shot("s2", 2, 4, description="森林瀑布"),
+                ],
+            )
+        ],
+    )
+
+    result = search_project(project, "森林瀑布", embedding_provider=provider)
+
+    assert result["results"][0]["shot_id"] == "s2"
+    assert result["results"][0]["lexical_score"] > 0
 
 
 def test_project_pipeline_records_clip_artifacts_when_enabled(tmp_path: Path, monkeypatch):
@@ -105,4 +141,5 @@ def test_project_pipeline_records_clip_artifacts_when_enabled(tmp_path: Path, mo
     assert Path(video.metadata["clip_image_index_path"]).exists()
     assert Path(video.metadata["clip_text_index_path"]).exists()
     search = search_project(project, "blue", embedding_provider=provider)
-    assert search["strategy"] == "clip_fused"
+    assert search["strategy"] == "clip_fused_lexical_rerank"
+
