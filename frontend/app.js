@@ -30,6 +30,7 @@ createApp({
         ]
       }, null, 2),
       validationOutput: "",
+      scriptRenderOutput: "",
       renderOutput: "",
       visualOutput: "",
       framePath: "data/real_samples/results/mixkit_sunset_beach_2168/frames/shot_0001.jpg",
@@ -70,6 +71,20 @@ createApp({
         this.validationOutput = String(error);
         this.setMessage("脚本 JSON 或接口调用失败。", true);
       } finally { this.busy = false; }
+    },
+    shotWidth(shot) {
+      const duration = Math.max(
+        Number(this.video && this.video.duration_seconds) || 0,
+        ...this.shots.map(item => Number(item.end_seconds) || 0),
+        1
+      );
+      const ratio = Math.max(0.08, (Number(shot.end_seconds) - Number(shot.start_seconds)) / duration);
+      return `${Math.min(48, Math.max(8, ratio * 100))}%`;
+    },
+    selectShot(shot) {
+      this.render.start_seconds = Number(shot.start_seconds);
+      this.render.end_seconds = Number(shot.end_seconds);
+      this.setMessage(`已选择 ${shot.shot_id}，裁剪范围已填入。`, false);
     },
     selectFile(event) {
       this.selectedFile = event.target.files && event.target.files[0] ? event.target.files[0] : null;
@@ -227,6 +242,26 @@ createApp({
       } catch (error) {
         this.scriptSaved = String(error);
         this.setMessage("脚本保存失败。", true);
+      } finally { this.busy = false; }
+    },
+    async renderScript() {
+      if (!this.video) return;
+      this.busy = true;
+      try {
+        const script = JSON.parse(this.scriptText);
+        const source = this.video.source_path || this.video.metadata?.normalized_path;
+        if (!source) throw new Error("当前视频还没有可用的本机源路径，请先处理视频。");
+        const target = `data/cache/webui_script_render/${this.project.project_id}_${this.video.video_id}.mp4`;
+        const shots = Object.fromEntries(this.shots.map(shot => [shot.shot_id, shot]));
+        const data = await this.request("/scripts/render", {
+          method: "POST",
+          body: JSON.stringify({ script, source, target, shots })
+        });
+        this.scriptRenderOutput = JSON.stringify(data, null, 2);
+        this.setMessage("脚本已校验并完成 FFmpeg 导出。", false);
+      } catch (error) {
+        this.scriptRenderOutput = String(error);
+        this.setMessage("脚本导出失败，请先校验脚本和素材路径。", true);
       } finally { this.busy = false; }
     },
     async renderTrim() {
