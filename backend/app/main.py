@@ -29,6 +29,7 @@ def create_app():
     from backend.app.services.project_pipeline import assign_transcripts_to_shots, new_project, new_video, process_video
     from backend.app.services.search_pipeline import search_project
     from backend.app.services.subtitle_pipeline import records_to_ass, update_subtitle, validate_subtitles
+    from backend.app.services.task_queue import LocalTaskQueue
     from backend.app.storage.project_store import ProjectStore
 
     data_root = Path(settings.data_root)
@@ -37,6 +38,7 @@ def create_app():
     processed_root = data_root / "processed"
     clip_provider = None
     clip_provider_error = None
+    task_queue = LocalTaskQueue(max_workers=1)
 
     app = FastAPI(title="音视频剪辑智能助手", version="0.1.0-skeleton")
 
@@ -123,6 +125,29 @@ def create_app():
             video.status = TaskStatus.FAILED
             store.save(project)
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/projects/{project_id}/videos/{video_id}/process/async", status_code=202)
+    def process_project_video_async(project_id: str, video_id: str):
+        """把媒体处理加入单 worker 队列，立即返回任务编号。"""
+
+        load_video_or_404(project_id, video_id)
+
+        def run_task():
+            project = load_project_or_404(project_id)
+            video = next(item for item in project.videos if item.video_id == video_id)
+            result = process_video(project, video, processed_root)
+            store.save(project)
+            return result
+
+        task = task_queue.submit(f"process_video:{project_id}:{video_id}", run_task)
+        return {"task_id": task.task_id, "status": task.status, "progress": task.progress, "task_type": task.task_type}
+
+    @app.get("/tasks/{task_id}")
+    def get_task(task_id: str):
+        task = task_queue.get(task_id)
+        if task is None:
+            raise HTTPException(status_code=404, detail=f"任务不存在：{task_id}")
+        return asdict(task)
 
     @app.get("/projects/{project_id}/videos/{video_id}/shots")
     def list_shots(project_id: str, video_id: str):
