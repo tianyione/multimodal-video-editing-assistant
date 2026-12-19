@@ -2,6 +2,7 @@ from pathlib import Path
 
 from backend.app.domain.edit_script import EditScript
 from backend.app.services.edit_compiler import compile_edit_script
+from backend.app.services import render_pipeline
 
 
 def test_compile_single_clip_places_seek_after_input(tmp_path: Path):
@@ -54,3 +55,26 @@ def test_compile_delete_silence_adds_audio_filter(tmp_path: Path):
     args = compile_edit_script(script, source, target)
     assert "-af" in args
     assert any("silenceremove" in item for item in args)
+
+
+def test_render_edit_script_runs_ffmpeg_and_checks_output(tmp_path: Path, monkeypatch):
+    target = tmp_path / "rendered.mp4"
+    monkeypatch.setattr(
+        render_pipeline,
+        "compile_edit_script",
+        lambda script, source, output, shots=None: ["-y", "-i", str(source), str(output)],
+    )
+
+    def fake_run(args):
+        Path(args[-1]).write_bytes(b"rendered")
+
+    monkeypatch.setattr(render_pipeline, "run_ffmpeg", fake_run)
+    monkeypatch.setattr(render_pipeline, "probe_media", lambda path: {"format": {"duration": "2.5"}})
+
+    result = render_pipeline.render_edit_script({}, "source.mp4", target)
+
+    assert result["status"] == "success"
+    assert result["duration_seconds"] == 2.5
+    assert result["size_bytes"] == len(b"rendered")
+    assert result["args"][-1] == str(target)
+
