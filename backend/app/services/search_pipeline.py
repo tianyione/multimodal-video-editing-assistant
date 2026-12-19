@@ -24,6 +24,20 @@ def _tokens(text: str) -> set[str]:
     return words
 
 
+def _ordered_chinese_match(query: str, content: str) -> bool:
+    """允许描述在查询词之间插入修饰词，但保持中文主体顺序。"""
+
+    characters = [char for char in query if "\u4e00" <= char <= "\u9fff"]
+    if len(characters) < 4:
+        return False
+    position = -1
+    for char in characters:
+        position = content.find(char, position + 1)
+        if position < 0:
+            return False
+    return True
+
+
 def _score(query: str, shot: Shot, video_type: str | None = None) -> float:
     content = " ".join(item for item in [shot.description, shot.transcript] if item)
     if not content:
@@ -31,6 +45,7 @@ def _score(query: str, shot: Shot, video_type: str | None = None) -> float:
     query_lower = query.lower().strip()
     content_lower = content.lower()
     exact = 1.0 if query_lower and query_lower in content_lower else 0.0
+    strong_phrase = bool(exact or _ordered_chinese_match(query_lower, content_lower))
     low_information_description = "具体主体和动作需要视觉模型复核" in (shot.description or "")
     query_tokens = _tokens(query)
     content_tokens = _tokens(content)
@@ -38,10 +53,20 @@ def _score(query: str, shot: Shot, video_type: str | None = None) -> float:
     if video_type == "scenery":
         # 开发期没有 CLIP 时，风景类优先使用画面描述。
         description_overlap = 0.0 if low_information_description else len(query_tokens & _tokens(shot.description or "")) / max(1, len(query_tokens))
-        return round(min(1.0, 0.65 * description_overlap + 0.25 * overlap + 0.10 * exact), 6)
-    # 口播和访谈优先使用转写文本，文本为空时退回画面描述。
-    transcript_overlap = len(query_tokens & _tokens(shot.transcript or "")) / max(1, len(query_tokens))
-    return round(min(1.0, 0.65 * transcript_overlap + 0.25 * overlap + 0.10 * exact), 6)
+        score = 0.65 * description_overlap + 0.25 * overlap + 0.10 * exact
+    else:
+        # 口播和访谈优先使用转写文本，文本为空时退回画面描述。
+        transcript_tokens = _tokens(shot.transcript or "")
+        description_tokens = _tokens(shot.description or "")
+        primary_overlap = len(query_tokens & transcript_tokens) / max(1, len(query_tokens))
+        if not transcript_tokens:
+            primary_overlap = len(query_tokens & description_tokens) / max(1, len(query_tokens))
+        score = 0.65 * primary_overlap + 0.25 * overlap + 0.10 * exact
+    # 人工复核描述中的完整多字短语是高置信度证据。提高其下限，避免
+    # 无关镜头的 CLIP 偶然高分压过明确的文本命中。单字查询不触发该规则。
+    if strong_phrase and len(query_lower) >= 2:
+        score = max(score, 0.98)
+    return round(min(1.0, score), 6)
 
 
 def search_project(
@@ -114,7 +139,9 @@ def search_project_clip(
             lexical_score = _score(query, shot, current_type)
             # 中文查询在当前本地 CLIP 权重下可能出现语义分数偏置。
             # 有明确字幕或画面描述命中时，用可解释的文本相关性做轻量重排。
-            if lexical_score >= 0.7:
+            if lexical_score >= 0.98:
+                fused_score = 1.0
+            elif lexical_score >= 0.7:
                 fused_score = 0.80 * lexical_score + 0.20 * clip_score
             elif lexical_score > 0:
                 fused_score = 0.65 * clip_score + 0.35 * lexical_score
@@ -136,7 +163,7 @@ def search_project_clip(
                     "transcript": shot.transcript,
                     "video_type": current_type,
                     "weights": weights,
-                    "strategy": "clip_fused",
+                    "strategy": "clip_fused_lexical_rerank",
                 }
             )
     rows.sort(key=lambda item: (-item["score"], item["video_id"], item["shot_id"]))
