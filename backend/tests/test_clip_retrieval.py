@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 from backend.app.domain.models import Project, Shot, Video
+from backend.app.services.clip_embedding import ClipEmbeddingProvider, EmbeddingUnavailableError
 from backend.app.services.index_pipeline import build_clip_indices, search_faiss_index
 from backend.app.services import project_pipeline
 from backend.app.services.project_pipeline import new_project, new_video, process_video
@@ -48,6 +49,23 @@ def test_clip_indices_round_trip_and_metadata(tmp_path: Path):
     hits = search_faiss_index(result["image_index_path"], provider.encode_texts(["red"]), top_k=1)
     assert hits[0]["row"] == 0
     assert hits[0]["score"] > 0.99
+
+
+def test_clip_offline_mode_refuses_implicit_download(monkeypatch):
+    monkeypatch.setenv("VIDEO_ASSISTANT_CLIP_OFFLINE", "1")
+    provider = ClipEmbeddingProvider()
+
+    with pytest.raises(EmbeddingUnavailableError, match="离线模式"):
+        provider._ensure_loaded()
+
+
+def test_clip_checkpoint_path_is_reported_and_missing_path_fails(monkeypatch, tmp_path: Path):
+    checkpoint = tmp_path / "missing.pt"
+    provider = ClipEmbeddingProvider(checkpoint_path=str(checkpoint))
+
+    assert provider.metadata["checkpoint_path"] == str(checkpoint)
+    with pytest.raises(EmbeddingUnavailableError, match="本地权重不存在"):
+        provider._ensure_loaded()
 
 
 def test_clip_fused_search_uses_video_type_weights(tmp_path: Path):
@@ -156,6 +174,43 @@ def test_exact_phrase_match_overrides_unrelated_clip_high_score(tmp_path: Path):
     result = search_project(project, "海边日落", embedding_provider=provider)
     assert result["results"][0]["shot_id"] == "s1"
     assert result["results"][0]["lexical_score"] >= 0.98
+
+
+def test_partial_lexical_evidence_does_not_penalize_clip_score(tmp_path: Path):
+    provider = FakeEmbeddingProvider()
+    indices = build_clip_indices(
+        ["red.jpg", "blue.jpg"],
+        ["red scene", "blue scene"],
+        tmp_path,
+        provider,
+        record_ids=["s1", "s2"],
+    )
+    project = Project(
+        project_id="p4",
+        name="部分词法增益测试",
+        videos=[
+            Video(
+                video_id="v4",
+                source_path="video.mp4",
+                metadata={
+                    "video_type": "scenery",
+                    "clip_image_index_path": indices["image_index_path"],
+                    "clip_text_index_path": indices["text_index_path"],
+                    "clip_index_metadata_path": indices["metadata_path"],
+                },
+                shots=[
+                    Shot("s1", 0, 2, description="red scene"),
+                    Shot("s2", 2, 4, description="blue scene"),
+                ],
+            )
+        ],
+    )
+
+    result = search_project(project, "red blue", embedding_provider=provider)
+
+    first = result["results"][0]
+    assert first["shot_id"] == "s1"
+    assert first["score"] >= first["clip_score"]
 
 
 def test_project_pipeline_records_clip_artifacts_when_enabled(tmp_path: Path, monkeypatch):
