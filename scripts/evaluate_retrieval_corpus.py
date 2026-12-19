@@ -1,0 +1,139 @@
+"""在 6 段真实开发集上评测 CLIP 原始排序和融合重排。"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from backend.app.domain.models import Project, Shot, Video
+from backend.app.services.clip_embedding import build_clip_provider
+from backend.app.services.index_pipeline import build_clip_indices
+from backend.app.services.search_pipeline import search_project
+
+
+def load_project(manifest_path: Path, index_root: Path, provider) -> Project:
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    videos = []
+    for item in manifest["samples"]:
+        shots_path = Path(item["shots_path"])
+        shots_data = json.loads(shots_path.read_text(encoding="utf-8"))
+        sample_dir = shots_path.parent
+        shots = []
+        frames = []
+        texts = []
+        for row in shots_data:
+            frame = sample_dir / "frames" / f"{row['shot_id']}.jpg"
+            shot = Shot(
+                row["shot_id"],
+                row["start_seconds"],
+                row["end_seconds"],
+                description=row.get("description"),
+                transcript=row.get("transcript"),
+                representative_frame=str(frame),
+                metadata=row.get("metadata", {}),
+            )
+            shots.append(shot)
+            frames.append(frame)
+            texts.append(" ".join(item for item in [shot.description, shot.transcript] if item))
+        index_result = build_clip_indices(frames, texts, index_root / item["id"], provider, [shot.shot_id for shot in shots])
+        videos.append(
+            Video(
+                video_id=item["id"],
+                source_path=item["normalized"],
+                shots=shots,
+                metadata={
+                    "video_type": item["category"],
+                    "clip_image_index_path": index_result["image_index_path"],
+                    "clip_text_index_path": index_result["text_index_path"],
+                    "clip_index_metadata_path": index_result["metadata_path"],
+                },
+            )
+        )
+    return Project("retrieval-corpus-eval", "6 段检索开发集", videos=videos)
+
+
+def key(row: dict) -> str:
+    return f"{row['video_id']}/{row['shot_id']}"
+
+
+def measure(rows: list[dict], relevant: set[str]) -> dict:
+    ranked = [key(row) for row in rows]
+    positions = [index + 1 for index, value in enumerate(ranked) if value in relevant]
+    return {
+        "top1": bool(positions and positions[0] == 1),
+        "top5": bool(positions and positions[0] <= 5),
+        "reciprocal_rank": 1 / positions[0] if positions else 0.0,
+        "first_relevant_rank": positions[0] if positions else None,
+    }
+
+
+def load_annotations(path: Path, valid_keys: set[str]) -> list[dict]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if payload.get("data_role") != "engineering_development_sample":
+        raise ValueError("查询标注必须明确为工程开发样本")
+    annotations = payload.get("queries")
+    if not isinstance(annotations, list) or not annotations:
+        raise ValueError("查询标注不能为空")
+    for item in annotations:
+        unknown = set(item.get("relevant", [])) - valid_keys
+        if not item.get("id") or not item.get("query") or not item.get("relevant") or unknown:
+            raise ValueError(f"查询标注无效：{item}")
+    return annotations
+
+
+def main() -> int:
+    manifest_path = ROOT / "data/real_samples/retrieval_corpus/manifest.json"
+    annotation_path = ROOT / "data/real_samples/retrieval_corpus/query_annotations.json"
+    index_root = ROOT / "data/cache/retrieval_corpus_clip"
+    provider = build_clip_provider()
+    project = load_project(manifest_path, index_root, provider)
+    valid_keys = {f"{video.video_id}/{shot.shot_id}" for video in project.videos for shot in video.shots}
+    annotations = load_annotations(annotation_path, valid_keys)
+    rows = []
+    for annotation in annotations:
+        result = search_project(project, annotation["query"], top_k=100, embedding_provider=provider)
+        original = sorted(result["results"], key=lambda item: (-item["clip_score"], item["video_id"], item["shot_id"]))
+        optimized = result["results"]
+        rows.append(
+            {
+                "annotation_id": annotation["id"],
+                "query": annotation["query"],
+                "relevant": sorted(annotation["relevant"]),
+                "original": measure(original, set(annotation["relevant"])),
+                "optimized": measure(optimized, set(annotation["relevant"])),
+                "original_top5": [key(item) for item in original[:5]],
+                "optimized_top5": [key(item) for item in optimized[:5]],
+            }
+        )
+    summary = {
+        "sample_count": len(project.videos),
+        "shot_count": sum(len(video.shots) for video in project.videos),
+        "query_count": len(rows),
+        "annotation_file": str(annotation_path.relative_to(ROOT)),
+        "results": rows,
+        "original": {
+            "top1": sum(item["original"]["top1"] for item in rows) / len(rows),
+            "top5": sum(item["original"]["top5"] for item in rows) / len(rows),
+            "mrr": sum(item["original"]["reciprocal_rank"] for item in rows) / len(rows),
+        },
+        "optimized": {
+            "top1": sum(item["optimized"]["top1"] for item in rows) / len(rows),
+            "top5": sum(item["optimized"]["top5"] for item in rows) / len(rows),
+            "mrr": sum(item["optimized"]["reciprocal_rank"] for item in rows) / len(rows),
+        },
+        "evaluation_role": "engineering_development_sample",
+    }
+    output = index_root / "retrieval_corpus_comparison.json"
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
+
