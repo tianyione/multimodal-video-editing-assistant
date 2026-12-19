@@ -118,6 +118,41 @@ createApp({
         this.projectOutput = String(error);
       } finally { this.busy = false; }
     },
+    async queueProcessVideo() {
+      if (!this.project || !this.video) return;
+      this.busy = true;
+      try {
+        const task = await this.request(`/projects/${this.project.project_id}/videos/${this.video.video_id}/process/async`, { method: "POST", body: "{}" });
+        this.setMessage(`任务已加入队列：${task.task_id}`, false);
+        this.pollTask(task.task_id);
+      } catch (error) {
+        this.setMessage("任务入队失败。", true);
+      } finally { this.busy = false; }
+    },
+    async pollTask(taskId) {
+      try {
+        const task = await this.request(`/tasks/${taskId}`);
+        this.processingStatus = {
+          status: task.status,
+          progress: task.progress,
+          current_stage: task.status === "success" ? "completed" : "queued_or_running"
+        };
+        if (task.status === "queued" || task.status === "running") {
+          window.setTimeout(() => this.pollTask(taskId), 1000);
+          return;
+        }
+        if (task.status === "success") {
+          const shotData = await this.request(`/projects/${this.project.project_id}/videos/${this.video.video_id}/shots`);
+          this.shots = shotData.shots;
+          await this.loadSubtitles();
+          this.setMessage("队列处理完成。", false);
+        } else {
+          this.setMessage(`队列处理失败：${task.error || "未知错误"}`, true);
+        }
+      } catch (error) {
+        this.setMessage("任务状态读取失败。", true);
+      }
+    },
     async refreshStatus() {
       if (!this.project || !this.video) return;
       try {
