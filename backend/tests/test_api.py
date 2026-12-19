@@ -34,6 +34,31 @@ def test_validate_endpoint_returns_issue_details():
     assert body["issues"]
 
 
+def test_render_script_endpoint_executes_real_ffmpeg(tmp_path: Path):
+    source = Path("data/baseline/results/oral_01/normalized.mp4")
+    target = tmp_path / "rendered.mp4"
+    response = client.post(
+        "/scripts/render",
+        json={
+            "script": {
+                "task": "api_render_smoke",
+                "clips": [
+                    {"op": "SELECT", "start_seconds": 0, "end_seconds": 1.0},
+                    {"op": "TRIM", "start_seconds": 0, "end_seconds": 1.0},
+                    {"op": "EXPORT", "format": "mp4"},
+                ],
+            },
+            "source": str(source),
+            "target": str(target),
+        },
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "success"
+    assert body["duration_seconds"] > 0
+    assert Path(body["target"]).exists()
+
+
 def test_project_upload_process_shots_and_search_round_trip():
     project_response = client.post("/projects", json={"name": "API 冒烟项目"})
     assert project_response.status_code == 200
