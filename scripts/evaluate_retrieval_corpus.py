@@ -121,9 +121,10 @@ def main() -> int:
         help="评测报告输出路径",
     )
     args = parser.parse_args()
-    manifest_path = args.manifest
-    annotation_path = args.annotation_file
-    index_root = args.index_root
+    manifest_path = args.manifest.resolve()
+    annotation_path = args.annotation_file.resolve()
+    index_root = args.index_root.resolve()
+    output_path = args.output.resolve()
     provider = build_clip_provider()
     project = load_project(manifest_path, index_root, provider)
     valid_keys = {f"{video.video_id}/{shot.shot_id}" for video in project.videos for shot in video.shots}
@@ -164,7 +165,7 @@ def main() -> int:
         },
         "evaluation_role": "engineering_development_sample",
     }
-    output = args.output
+    output = output_path
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
