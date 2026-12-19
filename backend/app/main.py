@@ -409,6 +409,24 @@ def create_app():
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"status": "compiled", "args": args}
 
+    @app.post("/scripts/render")
+    def render_script(payload: dict):
+        from backend.app.services.render_pipeline import render_edit_script
+
+        required = {"script", "source", "target"}
+        missing = sorted(required - payload.keys())
+        if missing:
+            raise HTTPException(status_code=422, detail=f"缺少字段：{', '.join(missing)}")
+        try:
+            return render_edit_script(
+                payload["script"],
+                payload["source"],
+                payload["target"],
+                shots=payload.get("shots"),
+            )
+        except (OSError, RuntimeError, ValueError, subprocess.SubprocessError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     @app.post("/visual/describe")
     def describe_visuals(payload: dict):
         from backend.app.services.visual_describer import build_visual_describer
