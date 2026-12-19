@@ -7,7 +7,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from backend.app.services.edit_compiler import EditCompileError, compile_edit_script
 from backend.app.services.media_tools import run_ffmpeg
+from backend.app.services.media_tools import probe_media
 
 
 def render_trim(source: str | Path, target: str | Path, start_seconds: float, end_seconds: float) -> Path:
@@ -34,4 +36,32 @@ def render_trim(source: str | Path, target: str | Path, start_seconds: float, en
         ]
     )
     return output
+
+
+def render_edit_script(
+    script: dict,
+    source: str | Path,
+    target: str | Path,
+    *,
+    shots: dict[str, dict] | None = None,
+) -> dict:
+    """校验、编译并执行 Edit Script，返回可审计的渲染结果。"""
+
+    args = compile_edit_script(script, source, target, shots=shots)
+    output = Path(args[-1])
+    run_ffmpeg(args[:-1] + [str(output)])
+    if not output.exists() or output.stat().st_size <= 0:
+        raise RuntimeError(f"FFmpeg 未生成有效输出文件：{output}")
+    metadata = probe_media(output)
+    duration = float(metadata.get("format", {}).get("duration", 0) or 0)
+    if duration <= 0:
+        raise RuntimeError(f"渲染结果时长无效：{output}")
+    return {
+        "status": "success",
+        "target": str(output),
+        "duration_seconds": round(duration, 3),
+        "size_bytes": output.stat().st_size,
+        "args": args,
+    }
+
 
