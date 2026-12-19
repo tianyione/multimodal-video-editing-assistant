@@ -53,6 +53,10 @@ def test_project_upload_process_shots_and_search_round_trip():
         assert processed.json()["run_id"]
         assert processed.json()["clip_status"] == "disabled"
         assert processed.json()["preflight_valid"] is True
+        status = client.get(f"/projects/{project_id}/videos/{video_id}/status")
+        assert status.status_code == 200
+        assert status.json()["progress"] == 100
+        assert status.json()["status"] == "success"
         artifacts = client.get(f"/projects/{project_id}/videos/{video_id}/artifacts")
         assert artifacts.status_code == 200
         assert artifacts.json()["manifest"]["run_id"] == processed.json()["run_id"]
@@ -94,3 +98,4 @@ def test_project_upload_process_shots_and_search_round_trip():
                 shutil.rmtree(path, ignore_errors=True)
             elif path.exists():
                 path.unlink()
+
