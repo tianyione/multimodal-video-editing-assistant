@@ -124,6 +124,40 @@ def test_clip_fused_search_reranks_explicit_description_match(tmp_path: Path):
     assert result["results"][0]["lexical_score"] > 0
 
 
+def test_exact_phrase_match_overrides_unrelated_clip_high_score(tmp_path: Path):
+    provider = FakeEmbeddingProvider()
+    indices = build_clip_indices(
+        ["red.jpg", "blue.jpg"],
+        ["海边日落", "室内访谈对话"],
+        tmp_path,
+        provider,
+        record_ids=["s1", "s2"],
+    )
+    project = Project(
+        project_id="p3",
+        name="完整短语重排测试",
+        videos=[
+            Video(
+                video_id="v3",
+                source_path="video.mp4",
+                metadata={
+                    "video_type": "scenery",
+                    "clip_image_index_path": indices["image_index_path"],
+                    "clip_text_index_path": indices["text_index_path"],
+                    "clip_index_metadata_path": indices["metadata_path"],
+                },
+                shots=[
+                    Shot("s1", 0, 2, description="海边橙色日落"),
+                    Shot("s2", 2, 4, description="室内访谈对话"),
+                ],
+            )
+        ],
+    )
+    result = search_project(project, "海边日落", embedding_provider=provider)
+    assert result["results"][0]["shot_id"] == "s1"
+    assert result["results"][0]["lexical_score"] >= 0.98
+
+
 def test_project_pipeline_records_clip_artifacts_when_enabled(tmp_path: Path, monkeypatch):
     source = Path("data/baseline/raw/scenery_01.mp4")
     if not source.exists():
