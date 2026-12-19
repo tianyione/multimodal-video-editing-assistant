@@ -144,7 +144,9 @@ def search_project_clip(
             elif lexical_score >= 0.7:
                 fused_score = 0.80 * lexical_score + 0.20 * clip_score
             elif lexical_score > 0:
-                fused_score = 0.65 * clip_score + 0.35 * lexical_score
+                # 部分词法证据只作为正向增益，避免低词法分数把已有的
+                # CLIP 语义分数压低，导致改写查询的相关镜头后移。
+                fused_score = min(1.0, clip_score + 0.25 * lexical_score)
             else:
                 fused_score = clip_score
             rows.append(
