@@ -30,6 +30,10 @@ def run_isolated_asr(
     env = os.environ.copy()
     env["NO_PROXY"] = "localhost,127.0.0.1"
     env["no_proxy"] = "localhost,127.0.0.1"
+    # Conda 在中文工作区回显子进程路径时可能使用系统 GBK，导致子进程
+    # 已经写完字幕却被父进程以 UnicodeEncodeError 判为失败。
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUTF8"] = "1"
     subprocess.run(
         [
             conda,
@@ -55,3 +59,4 @@ def run_isolated_asr(
     )
     transcript_path = output / "transcript.json"
     return json.loads(transcript_path.read_text(encoding="utf-8"))
+
