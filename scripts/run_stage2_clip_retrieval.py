@@ -24,16 +24,24 @@ from backend.app.services.search_pipeline import search_project
 
 def load_stage1_project() -> Project:
     manifest = json.loads((ROOT / "data/real_samples/stage1_manifest.json").read_text(encoding="utf-8"))
+    review_path = ROOT / "data/real_samples/results/assistant_visual_review.json"
+    review_rows = json.loads(review_path.read_text(encoding="utf-8")) if review_path.exists() else []
+    review_by_id = {row["id"]: row["description"] for row in review_rows}
     videos = []
     for item in manifest["items"]:
         shots_path = ROOT / "data/real_samples/stage1_results" / item["id"] / "shots.json"
         raw_shots = json.loads(shots_path.read_text(encoding="utf-8"))
         shots = [Shot(**{key: value for key, value in row.items() if key in Shot.__dataclass_fields__}) for row in raw_shots]
+        if item["id"] in review_by_id and shots:
+            shots[0].description = review_by_id[item["id"]]
         videos.append(
             Video(
                 video_id=item["id"],
                 source_path=item["source_path"],
-                metadata={"video_type": item["category"]},
+                metadata={
+                    "video_type": item["category"],
+                    "description_source": "assistant_review" if item["id"] in review_by_id else "stage1_result",
+                },
                 shots=shots,
             )
         )
@@ -105,4 +113,5 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
 
