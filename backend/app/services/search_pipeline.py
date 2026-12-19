@@ -31,12 +31,13 @@ def _score(query: str, shot: Shot, video_type: str | None = None) -> float:
     query_lower = query.lower().strip()
     content_lower = content.lower()
     exact = 1.0 if query_lower and query_lower in content_lower else 0.0
+    low_information_description = "具体主体和动作需要视觉模型复核" in (shot.description or "")
     query_tokens = _tokens(query)
     content_tokens = _tokens(content)
     overlap = len(query_tokens & content_tokens) / max(1, len(query_tokens))
     if video_type == "scenery":
         # 开发期没有 CLIP 时，风景类优先使用画面描述。
-        description_overlap = len(query_tokens & _tokens(shot.description or "")) / max(1, len(query_tokens))
+        description_overlap = 0.0 if low_information_description else len(query_tokens & _tokens(shot.description or "")) / max(1, len(query_tokens))
         return round(min(1.0, 0.65 * description_overlap + 0.25 * overlap + 0.10 * exact), 6)
     # 口播和访谈优先使用转写文本，文本为空时退回画面描述。
     transcript_overlap = len(query_tokens & _tokens(shot.transcript or "")) / max(1, len(query_tokens))
@@ -109,12 +110,23 @@ def search_project_clip(
                 continue
             image_score = image_by_row.get(row, 0.0)
             text_score = text_by_row.get(row, 0.0)
-            fused_score = weights["text"] * text_score + weights["image"] * image_score
+            clip_score = weights["text"] * text_score + weights["image"] * image_score
+            lexical_score = _score(query, shot, current_type)
+            # 中文查询在当前本地 CLIP 权重下可能出现语义分数偏置。
+            # 有明确字幕或画面描述命中时，用可解释的文本相关性做轻量重排。
+            if lexical_score >= 0.7:
+                fused_score = 0.80 * lexical_score + 0.20 * clip_score
+            elif lexical_score > 0:
+                fused_score = 0.65 * clip_score + 0.35 * lexical_score
+            else:
+                fused_score = clip_score
             rows.append(
                 {
                     "video_id": video.video_id,
                     "shot_id": shot.shot_id,
                     "score": round(float(fused_score), 6),
+                    "clip_score": round(float(clip_score), 6),
+                    "lexical_score": round(float(lexical_score), 6),
                     "text_score": round(text_score, 6),
                     "image_score": round(image_score, 6),
                     "start_seconds": shot.start_seconds,
@@ -130,7 +142,7 @@ def search_project_clip(
     rows.sort(key=lambda item: (-item["score"], item["video_id"], item["shot_id"]))
     return {
         "query": query,
-        "strategy": "clip_fused",
+        "strategy": "clip_fused_lexical_rerank",
         "weight_policy": {
             label: retrieval_weights(label)
             for label in ("oral", "interview", "scenery")
@@ -178,3 +190,4 @@ def search_project_lexical(project: Project, query: str, top_k: int = 5, video_t
 def _read_path(value: str | Path) -> Path:
     path = Path(value)
     return path if path.is_absolute() else Path.cwd() / path
+
