@@ -57,6 +57,7 @@
             <input type="file" accept="video/mp4,video/x-matroska,video/quicktime" @change="selectFile" />
             <button :disabled="busy || !project || !selectedFile" @click="uploadVideo">上传视频</button>
             <button class="secondary" :disabled="busy || !video" @click="processVideo">处理视频</button>
+            <button class="secondary" :disabled="busy || !video" @click="queueProcessVideo">加入处理队列</button>
             <button class="secondary" :disabled="busy || !video" @click="refreshStatus">刷新状态</button>
             <button class="secondary" :disabled="busy || !video" @click="transcribeVideo">生成字幕</button>
             <pre v-if="projectOutput">{{ projectOutput }}</pre>
