@@ -26,7 +26,7 @@ def create_app():
     from backend.app.domain.edit_script import EditScript
     from backend.app.domain.models import Subtitle, TaskStatus
     from backend.app.services.media_tools import probe_media
-    from backend.app.services.project_pipeline import new_project, new_video, process_video
+    from backend.app.services.project_pipeline import assign_transcripts_to_shots, new_project, new_video, process_video
     from backend.app.services.search_pipeline import search_project
     from backend.app.services.subtitle_pipeline import records_to_ass, update_subtitle, validate_subtitles
     from backend.app.storage.project_store import ProjectStore
@@ -247,7 +247,15 @@ def create_app():
                     )
                     for index, record in enumerate(records, start=1)
                 ]
+                assign_transcripts_to_shots(video.shots, records)
+                if video.metadata.get("shots_path"):
+                    from backend.app.services.shot_pipeline import save_shots
+
+                    save_shots(video.shots, video.metadata["shots_path"])
                 video.metadata["asr_status"] = "success_isolated_environment"
+                video.metadata["subtitle_count"] = len(video.subtitles)
+                video.metadata["asr_transcript_path"] = str(processed_root / project_id / video_id / "asr" / "transcript.json")
+                video.metadata["asr_subtitle_path"] = str(processed_root / project_id / video_id / "asr" / "subtitle.srt")
                 store.save(project)
                 return {"video_id": video_id, "status": video.metadata["asr_status"], "segments": len(records)}
             except (OSError, RuntimeError, subprocess.SubprocessError, ValueError) as exc:
