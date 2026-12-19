@@ -129,6 +129,36 @@ def create_app():
         _, video = load_video_or_404(project_id, video_id)
         return {"video_id": video_id, "shots": [asdict(shot) for shot in video.shots]}
 
+    @app.get("/projects/{project_id}/videos/{video_id}/status")
+    def video_status(project_id: str, video_id: str):
+        """返回可供前端轮询的处理状态和阶段进度。"""
+
+        _, video = load_video_or_404(project_id, video_id)
+        manifest_path = video.metadata.get("artifact_manifest_path")
+        stages = []
+        if manifest_path and Path(manifest_path).exists():
+            import json
+
+            manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+            stages = manifest.get("stages", [])
+        terminal = {"success", "skipped", "disabled", "unavailable", "skipped_no_audio", "pending_isolated_environment", "failed_isolated_environment"}
+        finished_count = sum(stage.get("status") in terminal for stage in stages)
+        progress = 100 if video.status == TaskStatus.SUCCESS else round(100 * finished_count / max(1, len(stages)))
+        current_stage = stages[-1].get("name") if stages else "pending"
+        return {
+            "project_id": project_id,
+            "video_id": video_id,
+            "status": video.status.value,
+            "progress": progress,
+            "current_stage": current_stage,
+            "stages": stages,
+            "shot_count": len(video.shots),
+            "subtitle_count": len(video.subtitles),
+            "asr_status": video.metadata.get("asr_status", "not_started"),
+            "clip_status": video.metadata.get("clip_status", "disabled"),
+            "preflight_valid": video.metadata.get("preflight_valid"),
+        }
+
     @app.get("/projects/{project_id}/videos/{video_id}/artifacts")
     def list_video_artifacts(project_id: str, video_id: str):
         """返回本次处理的产物契约和预检报告。"""
