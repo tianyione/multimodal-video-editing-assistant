@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -94,9 +95,35 @@ def load_annotations(path: Path, valid_keys: set[str]) -> list[dict]:
 
 
 def main() -> int:
-    manifest_path = ROOT / "data/real_samples/retrieval_corpus/manifest.json"
-    annotation_path = ROOT / "data/real_samples/retrieval_corpus/query_annotations.json"
-    index_root = ROOT / "data/cache/retrieval_corpus_clip"
+    parser = argparse.ArgumentParser(description="评测 CLIP 原始排序与融合重排")
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        default=ROOT / "data/real_samples/retrieval_corpus/manifest.json",
+        help="检索语料 manifest，默认使用 6 段开发集",
+    )
+    parser.add_argument(
+        "--annotation-file",
+        type=Path,
+        default=ROOT / "data/real_samples/retrieval_corpus/query_annotations.json",
+        help="人工查询标注 JSON，可替换为改写查询集",
+    )
+    parser.add_argument(
+        "--index-root",
+        type=Path,
+        default=ROOT / "data/cache/retrieval_corpus_clip",
+        help="CLIP 索引缓存目录",
+    )
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=ROOT / "data/cache/retrieval_corpus_clip/retrieval_corpus_comparison.json",
+        help="评测报告输出路径",
+    )
+    args = parser.parse_args()
+    manifest_path = args.manifest
+    annotation_path = args.annotation_file
+    index_root = args.index_root
     provider = build_clip_provider()
     project = load_project(manifest_path, index_root, provider)
     valid_keys = {f"{video.video_id}/{shot.shot_id}" for video in project.videos for shot in video.shots}
@@ -137,7 +164,7 @@ def main() -> int:
         },
         "evaluation_role": "engineering_development_sample",
     }
-    output = index_root / "retrieval_corpus_comparison.json"
+    output = args.output
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(summary, ensure_ascii=False, indent=2))
