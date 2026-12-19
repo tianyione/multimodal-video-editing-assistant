@@ -30,6 +30,7 @@
 - Edit Script 五类静态校验和 FFmpeg 参数编译链路已具备。
 - 阶段 2 已加入 OpenCLIP 图像/文本向量、双 FAISS 索引和按视频类型自适应融合检索。
 - 已用本地 OpenAI ViT-B/32 权重完成 6 段样本的真实 CLIP 编码、512 维索引落盘和 4 条开发查询验证。
+- 已修复 Anaconda 主环境中的 Faster-Whisper/CTranslate2 原生崩溃。主环境 `vs2015_runtime 14.44.35208` 已通过同一模型和音频的转写验证。
 - 当前测试为 `26 passed`。
 - 阶段 2 的正式 CLIP 运行需要设置 `VIDEO_ASSISTANT_ENABLE_CLIP=1`，模型权重只保存在本机缓存。
 - 云端视觉接口、完整自然语言剪辑指令、正式五区 WebUI 和论文级指标实验仍在后续阶段。
@@ -70,3 +71,6 @@ python scripts/run_stage2_clip_retrieval.py
 ## 仓库同步边界
 
 仓库只保留源码、测试、配置模板、文档和脱敏后的 JSON 结果。原始视频、音频、缓存、抽取帧、环境密钥和本机配置由 `.gitignore` 排除。
+
+- 已新增 3 个多镜头真实开发样本，共 7 个镜头，并完成 4 条人工标注查询的优化前后对比。当前开发样本 Top-1 从 25% 提升到 100%，MRR 从 0.521 提升到 1.000。
+
