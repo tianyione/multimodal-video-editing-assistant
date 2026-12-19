@@ -71,6 +71,14 @@ def measure(rows: list[dict], relevant: set[str]) -> dict:
     }
 
 
+def summarize(rows: list[dict], key_name: str) -> dict:
+    return {
+        "top1": sum(item[key_name]["top1"] for item in rows) / len(rows),
+        "top5": sum(item[key_name]["top5"] for item in rows) / len(rows),
+        "mrr": sum(item[key_name]["reciprocal_rank"] for item in rows) / len(rows),
+    }
+
+
 def load_annotations(path: Path, valid_keys: set[str]) -> list[dict]:
     payload = json.loads(path.read_text(encoding="utf-8"))
     if payload.get("data_role") != "engineering_development_sample":
@@ -102,6 +110,7 @@ def main() -> int:
             {
                 "annotation_id": annotation["id"],
                 "query": annotation["query"],
+                "split": annotation.get("split", "unspecified"),
                 "relevant": sorted(annotation["relevant"]),
                 "original": measure(original, set(annotation["relevant"])),
                 "optimized": measure(optimized, set(annotation["relevant"])),
@@ -115,15 +124,16 @@ def main() -> int:
         "query_count": len(rows),
         "annotation_file": str(annotation_path.relative_to(ROOT)),
         "results": rows,
-        "original": {
-            "top1": sum(item["original"]["top1"] for item in rows) / len(rows),
-            "top5": sum(item["original"]["top5"] for item in rows) / len(rows),
-            "mrr": sum(item["original"]["reciprocal_rank"] for item in rows) / len(rows),
-        },
-        "optimized": {
-            "top1": sum(item["optimized"]["top1"] for item in rows) / len(rows),
-            "top5": sum(item["optimized"]["top5"] for item in rows) / len(rows),
-            "mrr": sum(item["optimized"]["reciprocal_rank"] for item in rows) / len(rows),
+        "original": summarize(rows, "original"),
+        "optimized": summarize(rows, "optimized"),
+        "by_split": {
+            split: {
+                "query_count": len(items),
+                "original": summarize(items, "original"),
+                "optimized": summarize(items, "optimized"),
+            }
+            for split in sorted({item["split"] for item in rows})
+            for items in [[row for row in rows if row["split"] == split]]
         },
         "evaluation_role": "engineering_development_sample",
     }
