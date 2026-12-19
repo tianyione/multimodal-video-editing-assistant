@@ -28,6 +28,7 @@
 - 已完成 6 段真实画面样本验证。
 - 另完成 2 段带音频视频的隔离环境 Faster-Whisper 验证。
 - Edit Script 五类静态校验和 FFmpeg 参数编译链路已具备。
+- 新增 `POST /scripts/render`，可将通过校验的 Edit Script 编译并真实执行为 FFmpeg 成片，已有两段拼接冒烟记录。
 - 阶段 2 已加入 OpenCLIP 图像/文本向量、双 FAISS 索引和按视频类型自适应融合检索。
 - 已用本地 OpenAI ViT-B/32 权重完成 6 段样本的真实 CLIP 编码、512 维索引落盘和 4 条开发查询验证。
 - 已修复 Anaconda 主环境中的 Faster-Whisper/CTranslate2 原生崩溃。主环境 `vs2015_runtime 14.44.35208` 已通过同一模型和音频的转写验证。
