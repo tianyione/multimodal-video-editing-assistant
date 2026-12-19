@@ -1,0 +1,50 @@
+{
+  "schema_version": "retrieval-query-annotation-0.1",
+  "data_role": "engineering_development_sample",
+  "annotator": "徐凌锋",
+  "created_at": "2026-12-19",
+  "annotation_policy": "人工核对查询语义与镜头内容，相关集合允许包含多个样本中的镜头",
+  "queries": [
+    {
+      "id": "corpus_q001",
+      "query": "求职面试",
+      "relevant": ["mixkit_interview_job_6052/shot_0001"]
+    },
+    {
+      "id": "corpus_q002",
+      "query": "办公室面试",
+      "relevant": ["mixkit_interview_office_5660/shot_0001"]
+    },
+    {
+      "id": "corpus_q003",
+      "query": "森林瀑布",
+      "relevant": ["mixkit_waterfall_forest_2213/shot_0001"]
+    },
+    {
+      "id": "corpus_q004",
+      "query": "海边日落",
+      "relevant": ["mixkit_sunset_beach_2168/shot_0001"]
+    },
+    {
+      "id": "corpus_q005",
+      "query": "室内访谈对话",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0001",
+        "wikimedia_wikipedia20_darya_avner/shot_0002",
+        "wikimedia_wikipedia20_darya_avner/shot_0003",
+        "wikimedia_wikipedia20_darya_avner/shot_0004",
+        "wikimedia_wikipedia20_darya_avner/shot_0005",
+        "wikimedia_wikipedia20_darya_avner/shot_0006",
+        "wikimedia_wikipedia20_darya_avner/shot_0007",
+        "wikimedia_wikipedia20_darya_avner/shot_0008",
+        "wikimedia_wp25post1/shot_0001",
+        "wikimedia_wp25post1/shot_0002",
+        "wikimedia_wp25post1/shot_0003",
+        "wikimedia_wp25post1/shot_0004",
+        "wikimedia_wp25post1/shot_0005",
+        "wikimedia_wp25post1/shot_0006"
+      ]
+    }
+  ]
+}
+
