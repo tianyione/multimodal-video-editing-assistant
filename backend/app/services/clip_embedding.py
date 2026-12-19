@@ -46,6 +46,7 @@ class ClipEmbeddingProvider:
     pretrained: str = "openai"
     device: str | None = None
     batch_size: int = 8
+    checkpoint_path: str | None = None
 
     def __post_init__(self) -> None:
         self.device = self.device or os.getenv("VIDEO_ASSISTANT_CLIP_DEVICE", "cpu")
@@ -61,6 +62,8 @@ class ClipEmbeddingProvider:
             "provider": "open_clip",
             "model_name": self.model_name,
             "pretrained": self.pretrained,
+            "checkpoint_path": self.checkpoint_path,
+            "offline": os.getenv("VIDEO_ASSISTANT_CLIP_OFFLINE", "0") == "1",
             "library": "open-clip-torch",
             "library_version": self._library_version,
             "device": self.device,
@@ -115,12 +118,22 @@ class ClipEmbeddingProvider:
     def _ensure_loaded(self) -> None:
         if self._model is not None:
             return
+        offline = os.getenv("VIDEO_ASSISTANT_CLIP_OFFLINE", "0") == "1"
+        checkpoint = Path(self.checkpoint_path).expanduser() if self.checkpoint_path else None
+        if checkpoint is not None and not checkpoint.is_file():
+            raise EmbeddingUnavailableError(f"CLIP 本地权重不存在：{checkpoint}")
+        if offline and checkpoint is None:
+            raise EmbeddingUnavailableError(
+                "CLIP 已启用离线模式，但未设置 VIDEO_ASSISTANT_CLIP_CHECKPOINT。"
+                "为避免评测时自动下载权重，请提供本地权重路径后再运行。"
+            )
         try:
             import open_clip
 
+            pretrained = str(checkpoint) if checkpoint is not None else self.pretrained
             self._model, _, self._preprocess = open_clip.create_model_and_transforms(
                 self.model_name,
-                pretrained=self.pretrained,
+                pretrained=pretrained,
                 device=self.device,
             )
             self._model.eval()
@@ -156,4 +169,6 @@ def build_clip_provider() -> ClipEmbeddingProvider:
         pretrained=os.getenv("VIDEO_ASSISTANT_CLIP_PRETRAINED", "openai"),
         device=os.getenv("VIDEO_ASSISTANT_CLIP_DEVICE", "cpu"),
         batch_size=max(1, int(os.getenv("VIDEO_ASSISTANT_CLIP_BATCH_SIZE", "8"))),
+        checkpoint_path=os.getenv("VIDEO_ASSISTANT_CLIP_CHECKPOINT") or None,
     )
+
