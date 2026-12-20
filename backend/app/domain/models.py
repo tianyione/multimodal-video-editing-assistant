@@ -59,4 +59,5 @@ class Project:
     name: str
     videos: list[Video] = field(default_factory=list)
     edit_scripts: list[dict[str, Any]] = field(default_factory=list)
+    planning_requests: dict[str, dict[str, Any]] = field(default_factory=dict)
 

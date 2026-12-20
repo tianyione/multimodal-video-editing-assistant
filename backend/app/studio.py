@@ -8,11 +8,13 @@ from fastapi.responses import FileResponse
 from pydantic import ValidationError
 
 from backend.app.services.clip_embedding import build_clip_provider
+from backend.app.services import instruction_planner as planner
+from backend.app.services.artifact_contracts import utc_now
 from backend.app.services.studio_plan import Plan, make_script, parse_instruction, visual_prompt
 from backend.app.services.studio_render import render_timeline
 
 
-def install_studio(app, root, store, load_project, load_video, search, queue, lock):
+def install_studio(app, root, store, load_project, load_video, search, queue, lock, instruction_provider=None):
     exports = root / "exports"
 
     def media(path, base, filename=None):
@@ -64,15 +66,80 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
         with lock:
             return candidates(load_project(project_id), q.strip())[:10]
 
+    def request_or_404(project, request_id):
+        record = project.planning_requests.get(request_id)
+        if not record:
+            raise HTTPException(404, "当前项目没有这条剪辑请求")
+        return record
+
+    @app.post("/projects/{project_id}/requests", status_code=201)
+    def request_assistance(project_id: str, body: planner.Instruction):
+        with lock:
+            project = load_project(project_id)
+            try:
+                record = planner.new_request(project, body)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            project.planning_requests[record["id"]] = record
+            store.save(project)
+            return record
+
+    @app.get("/projects/{project_id}/requests/{request_id}")
+    def request_details(project_id: str, request_id: str):
+        project = load_project(project_id)
+        record = request_or_404(project, request_id)
+        try:
+            result = {"request": record, "context": planner.context(project, record)}
+            if record["status"] == "ready":
+                result["script"] = make_script(project, Plan(**record["plan"])).to_dict()
+            return result
+        except ValueError as exc:
+            raise HTTPException(409, str(exc)) from exc
+
+    @app.post("/projects/{project_id}/requests/{request_id}/reply")
+    def answer_request(project_id: str, request_id: str, reply: planner.Draft | planner.Clarify):
+        with lock:
+            project = load_project(project_id)
+            record = request_or_404(project, request_id)
+            if record["status"] != "pending":
+                raise HTTPException(409, "这条请求已处理，请新建请求")
+            try:
+                planner.complete_request(project, record, reply, {
+                    "parser": "chat_assisted", "generated_at": utc_now(),
+                })
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            store.save(project)
+            return record
+
     @app.post("/projects/{project_id}/plan")
-    def propose(project_id: str, payload: dict):
+    def propose(project_id: str, body: planner.Instruction):
         project = load_project(project_id)
         try:
-            instruction = str(payload.get("instruction") or "")
+            if instruction_provider is not None:
+                record = planner.new_request(project, body)
+                with lock:
+                    clip = build_clip_provider()
+                    model_context = planner.context(project, record, lambda q: candidates(project, q, clip))
+                del clip
+                response = planner.generate(project, record, instruction_provider, model_context)
+                if response:
+                    if response["status"] == "clarify":
+                        raise HTTPException(422, response["question"])
+                    with lock:
+                        latest = load_project(project_id)
+                        planner.check_revision(latest, record)
+                        latest.planning_requests[record["id"]] = record
+                        script = make_script(latest, Plan(**record["plan"]))
+                        store.save(latest)
+                        return script.to_dict()
             with lock:
                 provider = build_clip_provider()
-                plan = parse_instruction(project, instruction, lambda q: candidates(project, q, provider))
-            return make_script(project, plan).to_dict()
+                plan = parse_instruction(project, body.instruction, lambda q: candidates(project, q, provider))
+            script = make_script(project, plan)
+            if instruction_provider is not None:
+                script.metadata["fallback"] = "模型调用或校验失败，已切换到本地规则"
+            return script.to_dict()
         except ValidationError as exc:
             raise HTTPException(422, "请检查时长、转场和分辨率，支持 480p、720p、1080p") from exc
         except ValueError as exc:

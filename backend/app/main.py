@@ -21,7 +21,7 @@ except ImportError:  # 允许在尚未安装依赖时导入其余领域模块
     FastAPI = None
 
 
-def create_app():
+def create_app(instruction_provider=None):
     if FastAPI is None:
         raise RuntimeError("尚未安装 FastAPI，当前仅完成项目骨架")
 
@@ -63,6 +63,7 @@ def create_app():
             "base_asr_runtime": "repaired_verified",
             "clip_enabled": os.getenv("VIDEO_ASSISTANT_ENABLE_CLIP", "0") == "1",
             "clip_provider_error": clip_provider_error,
+            "instruction_model": instruction_provider.model if instruction_provider else None,
         }
 
     def load_project_or_404(project_id: str):
@@ -479,7 +480,8 @@ def create_app():
         return {"status": "success", "target": str(target)}
 
     from backend.app.studio import install_studio
-    install_studio(app, data_root, store, load_project_or_404, load_video_or_404, run_search, task_queue, lock)
+    install_studio(app, data_root, store, load_project_or_404, load_video_or_404,
+                   run_search, task_queue, lock, instruction_provider)
     frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
     if frontend_dir.exists():
         app.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")

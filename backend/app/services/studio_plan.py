@@ -26,6 +26,7 @@ class Plan(BaseModel):
     fade: float = Field(default=0, ge=0, le=3)
     mute: bool = False
     target: float | None = Field(default=None, gt=0)
+    request_id: str | None = Field(default=None, pattern="^[a-f0-9]{12}$")
 
 
 def make_script(project, plan: Plan) -> EditScript:
@@ -60,6 +61,12 @@ def make_script(project, plan: Plan) -> EditScript:
     result = validate_edit_script(script, source_duration=max(v.duration_seconds or 0 for v in videos.values()))
     if not result.valid:
         raise ValueError("，".join(f"{issue.path} {issue.message}" for issue in result.issues))
+    if plan.request_id:
+        record = project.planning_requests.get(plan.request_id)
+        if not record or record.get("status") != "ready" or record["instruction"] != plan.instruction:
+            raise ValueError("方案来源失效，请重新生成")
+        script.metadata.update(record["origin"])
+        script.metadata["edited"] = record["plan"] != plan.model_dump()
     return script
 
 
@@ -108,6 +115,8 @@ def parse_instruction(project, instruction, lookup):
     if not ready or len(ready) != len(project.videos):
         raise ValueError("请先完成所有素材的分析")
     text = re.sub(r"\s+", "", text) if not re.search("[a-z]{2}", text) else text
+    if re.search(r"上一版|刚才|上次|如果|要是|别出现|排除|避开|不要(?:出现|人物|人脸)|比.+(?:多|少|长|短)|缩短|延长", text):
+        raise ValueError("这条要求包含条件、相对时长或上下文修改，建议使用「请助手代拟」并保留当前时间轴。")
     text = re.sub(r"(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])(?=个|段|秒|条|号|镜头|份)", _numeral, text)
     if re.search(r"字幕|配乐|背景音乐|加速|慢放|倍速|倒放|静音段|竖屏|滤镜|水印|4k|分钟|不要.*(?:镜头|画面)|去掉静音|删除静音", text):
         raise ValueError("这条要求含有当前本地解析器暂不支持的操作。可指定镜头、时间、场景、静音、叠化及分辨率。")

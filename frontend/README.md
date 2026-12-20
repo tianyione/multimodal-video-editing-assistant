@@ -10,6 +10,14 @@
 4. 点击“渲染并预览”，完成后播放成片或下载 MP4。版本列表可恢复旧方案和对应导出。仅保存草稿时点击“保存版本”。
 5. [旧调试页](http://127.0.0.1:8000/debug.html)保留手动脚本、字幕和接口调试入口。
 
+## 对话代拟与模型接口
+
+复杂要求可以直接发到当前 Codex 对话，也可以在工作台点“请助手代拟”，把提示中的请求编号发到对话。按钮只将指令和当前时间轴保存到本机，助手收到对话消息后才能处理。点击“查看回复”可读取补充问题或载入已校验的方案。载入会替换当前时间轴草稿，原有保存版本仍可回看。
+
+项目将每条请求保存在 `data/projects/<项目编号>.json` 的 `planning_requests` 中。通过 `GET /projects/{project_id}/requests/{request_id}` 核对上下文，使用 `POST /projects/{project_id}/requests/{request_id}/reply` 返回镜头级脚本或澄清问题。该流程标记为 `chat_assisted`。
+
+未来的 API 适配器实现 `backend/app/services/instruction_planner.py` 的 `InstructionProvider`，由 `create_app(instruction_provider=...)` 注入。它接收用户指令、片段设置、镜头编号、起止时间、简短描述及本地候选排名。服务端检查结构与素材范围，校验失败最多尝试三轮，仍失败时回退本地规则。当前默认启动使用本地规则。
+
 ## 模型与使用范围
 
 - 启动脚本检测 `models/clip/ViT-B-32.pt`，配置 CPU 离线检索。缺少权重时，可按镜头、时间和已有文本操作。英文 CLIP 对常用中文场景使用英文提示扩展并比较图像相似度，原文精确匹配优先。候选需核对，特别是查询内容在素材库中缺失时。

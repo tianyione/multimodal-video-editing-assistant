@@ -35,7 +35,11 @@ h2 small {margin-left:5px}
 .soft,.download {background:#203d37;color:var(--accent);border-color:#30574e}
 .primary {background:var(--accent);border-color:var(--accent);color:#11261e;font-weight:600}
 .primary:enabled:hover {background:#aeffe3;color:#11261e}
-.full {width:100%;margin:16px 0 8px}
+.plan-actions {display:flex;gap:8px;flex-wrap:wrap;margin:16px 0 8px}
+.plan-actions button {flex:1;padding:8px 6px}
+.requests {margin-top:12px}
+.requests select {width:100%;margin:5px 0}
+.requests button {font-size:12px;padding:5px 9px}
 .search {margin:14px 0}
 .search input {flex:1;width:100%}
 .scroll {height:clamp(300px,25vw,488px);overflow:auto;scrollbar-width:thin}

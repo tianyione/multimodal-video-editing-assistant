@@ -57,6 +57,7 @@ class ProjectStore:
             name=data["name"],
             videos=videos,
             edit_scripts=data.get("edit_scripts", []),
+            planning_requests=data.get("planning_requests", {}),
         )
 
     def list(self) -> list[Project]:

@@ -23,6 +23,7 @@ Vue.createApp({
     return {
       projects: [], health: {}, pid: "", active: null, results: null, query: "",
       plan: blank(), instruction: "", output: null, saved: null, preview: false,
+      requestId: "",
       busy: false, error: false, message: "正在打开本地工作台…"
     };
   },
@@ -32,6 +33,11 @@ Vue.createApp({
     pending() { return this.videos.filter(v => v.status !== "success"); },
     ready() { return this.shots.length && !this.pending.length; },
     versions() { return (this.project?.edit_scripts || []).filter(s => s.metadata?.plan?.segments).reverse(); },
+    requests() {
+      return Object.values(this.project?.planning_requests || {})
+        .filter(r => !r.origin || r.origin.parser === "chat_assisted").reverse();
+    },
+    selectedRequest() { return this.requests.find(r => r.id === this.requestId); },
     shots() {
       return this.videos.flatMap(v => v.shots.map(s => ({
         video_id: v.video_id, shot_id: s.shot_id, start: s.start_seconds, end: s.end_seconds
@@ -81,6 +87,7 @@ Vue.createApp({
     },
     openProject(id) {
       this.remember(id);
+      this.requestId = this.requests[0]?.id || "";
       this.plan = blank();
       this.saved = this.output = this.results = null;
       this.query = this.instruction = "";
@@ -211,11 +218,43 @@ Vue.createApp({
       }
       event.target.value = "";
     },
+    sourceLabel(script) {
+      const meta = script.metadata;
+      if (meta.parser === "chat_assisted") return "对话代拟";
+      if (meta.parser === "language_model") return meta.model;
+      return "本地规则";
+    },
+    requestState(record) {
+      return {ready:"已回复", pending:"待处理", clarify:"需补充"}[record.status];
+    },
+    instructionBody() {
+      return {instruction:this.instruction, current:this.parts.length ? this.plan : null};
+    },
+    ask() {
+      this.run(async () => {
+        const record = await api(this.base+"/requests", this.instructionBody());
+        await this.refresh();
+        this.requestId = record.id;
+        this.message = "已保存在本机。请在 Codex 对话中发送「处理剪辑请求 "+record.id+"」，收到答复后点击「查看回复」。";
+      });
+    },
+    readReply() {
+      this.run(async () => {
+        const result = await api(this.base+"/requests/"+this.requestId);
+        await this.refresh();
+        if (result.script) {
+          this.restore(result.script);
+          this.message = "已载入对话代拟方案。请核对时间轴，再保存或渲染。";
+        } else {
+          this.message = result.request.question || "请在 Codex 对话中发送「处理剪辑请求 "+this.requestId+"」。";
+        }
+      });
+    },
     generate() {
       this.run(async () => {
         this.message = "正在解析要求，检索候选镜头并校验时间…";
-        this.restore(await api(this.base+"/plan",{instruction:this.instruction}));
-        this.message = "方案已生成，请核对候选画面、顺序和时长，确认后点击「渲染并预览」";
+        this.restore(await api(this.base+"/plan",this.instructionBody()));
+        this.message = this.saved.metadata.fallback || "方案已生成，请核对候选画面、顺序和时长，确认后点击「渲染并预览」";
       });
     },
     submit(render) {

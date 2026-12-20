@@ -74,13 +74,30 @@
       <div v-else class="caption">本地预览</div>
     </section>
     <aside class="assistant">
-      <h2>剪辑要求</h2>
+      <div class="row">
+        <h2>剪辑要求</h2>
+        <small v-if="saved">{{sourceLabel(saved)}}{{saved.metadata.edited?' · 已调整':''}}</small>
+      </div>
       <textarea v-model="instruction" maxlength="500" :disabled="busy" placeholder="例如，先放森林瀑布，再接海边日落，各取4秒，交叉淡化，导出720p"></textarea>
       <div class="chips">
         <button v-for="example in examples" @click="instruction=example" :disabled="busy">{{example}}</button>
       </div>
-      <button class="primary full" :disabled="busy || !ready || !instruction.trim()" @click="generate">生成剪辑方案</button>
-      <small>本地规则解析 · 可按场景、镜头编号或时间选片</small>
+      <div class="plan-actions">
+        <button class="primary" :disabled="busy || !ready || !instruction.trim()" @click="generate">生成剪辑方案</button>
+        <button :disabled="busy || !ready || !instruction.trim()" @click="ask">请助手代拟</button>
+      </div>
+      <small>{{health.instruction_model || '本地规则'}} · 复杂要求可存到本机，回到对话请助手处理</small>
+      <div v-if="requests.length" class="requests">
+        <label>对话代拟</label>
+        <select aria-label="选择代拟请求" v-model="requestId" :disabled="busy">
+          <option v-for="r in requests" :value="r.id">{{requestState(r)}} · {{r.instruction}}</option>
+        </select>
+        <div class="row" v-if="selectedRequest">
+          <small>请求 {{requestId}}</small>
+          <button @click="readReply" :disabled="busy">{{selectedRequest.status==='ready'?'载入方案':'查看回复'}}</button>
+        </div>
+        <small v-if="selectedRequest?.status==='clarify'">{{selectedRequest.question}}</small>
+      </div>
       <div v-if="instruction!==plan.instruction && parts.length" class="notice">
         要求有改动，请重新生成方案或
         <button :disabled="busy" @click="instruction=plan.instruction">恢复原指令</button>
@@ -89,7 +106,7 @@
         <label>已保存版本</label>
         <select aria-label="恢复版本" :disabled="busy" :value="''" @change="restoreVersion($event)">
           <option value="">选择版本回看</option>
-          <option v-for="s in versions" :value="s.version">V{{s.version}} · {{s.metadata.duration.toFixed(2)}} 秒 · {{s.metadata.output?'已导出':'草稿'}}</option>
+          <option v-for="s in versions" :value="s.version">V{{s.version}} · {{sourceLabel(s)}} · {{s.metadata.duration.toFixed(2)}} 秒 · {{s.metadata.output?'已导出':'草稿'}}</option>
         </select>
       </div>
       <details v-if="saved"><summary>查看 Edit Script</summary><pre>{{JSON.stringify(saved,null,2)}}</pre></details>
