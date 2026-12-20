@@ -5,6 +5,9 @@
 """
 
 from dataclasses import asdict
+from functools import wraps
+from threading import RLock
+import re
 import os
 import shutil
 from pathlib import Path
@@ -36,9 +39,16 @@ def create_app():
     store = ProjectStore(data_root / "projects")
     upload_root = data_root / "uploads"
     processed_root = data_root / "processed"
-    clip_provider = None
     clip_provider_error = None
     task_queue = LocalTaskQueue(max_workers=1)
+    lock = RLock()
+
+    def serialized(fn):
+        @wraps(fn)
+        def guarded(*args, **kwargs):
+            with lock:
+                return fn(*args, **kwargs)
+        return guarded
 
     app = FastAPI(title="音视频剪辑智能助手", version="0.1.0-skeleton")
 
@@ -56,6 +66,8 @@ def create_app():
         }
 
     def load_project_or_404(project_id: str):
+        if not re.fullmatch(r"[a-zA-Z0-9_-]+", project_id):
+            raise HTTPException(status_code=404, detail="项目编号无效")
         try:
             return store.load(project_id)
         except FileNotFoundError as exc:
@@ -83,7 +95,8 @@ def create_app():
         return asdict(load_project_or_404(project_id))
 
     @app.post("/projects/{project_id}/videos")
-    async def upload_video(project_id: str, file: UploadFile = File(...)):
+    @serialized
+    def upload_video(project_id: str, file: UploadFile = File(...)):
         project = load_project_or_404(project_id)
         filename = Path(file.filename or "upload.mp4").name
         suffix = Path(filename).suffix.lower()
@@ -94,7 +107,7 @@ def create_app():
         target_dir.mkdir(parents=True, exist_ok=True)
         target = target_dir / f"{video.video_id}{suffix}"
         with target.open("wb") as output:
-            while chunk := await file.read(1024 * 1024):
+            while chunk := file.file.read(1024 * 1024):
                 output.write(chunk)
         try:
             metadata = probe_media(target)
@@ -115,6 +128,7 @@ def create_app():
         return {"project_id": project_id, "video": asdict(video)}
 
     @app.post("/projects/{project_id}/videos/{video_id}/process")
+    @serialized
     def process_project_video(project_id: str, video_id: str):
         project, video = load_video_or_404(project_id, video_id)
         try:
@@ -133,11 +147,7 @@ def create_app():
         load_video_or_404(project_id, video_id)
 
         def run_task():
-            project = load_project_or_404(project_id)
-            video = next(item for item in project.videos if item.video_id == video_id)
-            result = process_video(project, video, processed_root)
-            store.save(project)
-            return result
+            return process_project_video(project_id, video_id)
 
         task = task_queue.submit(f"process_video:{project_id}:{video_id}", run_task)
         return {"task_id": task.task_id, "status": task.status, "progress": task.progress, "task_type": task.task_type}
@@ -222,6 +232,7 @@ def create_app():
         return {"video_id": video_id, "status": video.metadata.get("asr_status", "not_started"), "subtitles": [asdict(item) for item in video.subtitles]}
 
     @app.post("/projects/{project_id}/videos/{video_id}/subtitles/import")
+    @serialized
     def import_subtitles(project_id: str, video_id: str, payload: dict):
         project, video = load_video_or_404(project_id, video_id)
         records = payload.get("records")
@@ -244,11 +255,13 @@ def create_app():
                 )
             )
         video.subtitles = imported
+        assign_transcripts_to_shots(video.shots, records)
         video.metadata["asr_status"] = "imported_external_result"
         store.save(project)
         return {"video_id": video_id, "status": video.metadata["asr_status"], "subtitles": [asdict(item) for item in imported]}
 
     @app.post("/projects/{project_id}/videos/{video_id}/transcribe")
+    @serialized
     def transcribe_video(project_id: str, video_id: str):
         project, video = load_video_or_404(project_id, video_id)
         if video.metadata.get("has_audio") is False:
@@ -292,6 +305,7 @@ def create_app():
         return {"video_id": video_id, "status": "pending_isolated_environment", "message": "设置 VIDEO_ASSISTANT_RUN_ISOLATED_ASR=1 后，接口会通过 video-assistant-asr 隔离环境运行 Faster-Whisper。"}
 
     @app.put("/projects/{project_id}/videos/{video_id}/subtitles/{subtitle_id}")
+    @serialized
     def edit_subtitle(project_id: str, video_id: str, subtitle_id: str, payload: dict):
         project, video = load_video_or_404(project_id, video_id)
         index = next((i for i, item in enumerate(video.subtitles) if item.subtitle_id == subtitle_id), None)
@@ -317,6 +331,7 @@ def create_app():
             item.start_seconds = float(record["start"])
             item.end_seconds = float(record["end"])
         video.metadata["subtitle_edit_status"] = "saved"
+        assign_transcripts_to_shots(video.shots, records)
         store.save(project)
         return {"video_id": video_id, "subtitles": [asdict(item) for item in video.subtitles]}
 
@@ -339,31 +354,32 @@ def create_app():
         raise HTTPException(status_code=400, detail="字幕格式仅支持 srt 或 ass")
 
     @app.post("/projects/{project_id}/search")
+    @serialized
     def search(project_id: str, payload: dict):
-        nonlocal clip_provider, clip_provider_error
         project = load_project_or_404(project_id)
+        return run_search(project, payload)
+
+    def run_search(project, payload, provider=None):
+        nonlocal clip_provider_error
         query = str(payload.get("query", "")).strip()
         if not query:
             raise HTTPException(status_code=422, detail="query 不能为空")
-        embedding_provider = None
-        if os.getenv("VIDEO_ASSISTANT_ENABLE_CLIP", "0") == "1":
-            if clip_provider is None and clip_provider_error is None:
-                try:
-                    from backend.app.services.clip_embedding import build_clip_provider
-
-                    clip_provider = build_clip_provider()
-                except (OSError, RuntimeError, ValueError) as exc:
-                    clip_provider_error = f"{type(exc).__name__}: {exc}"
-            embedding_provider = clip_provider
-        return search_project(
-            project,
-            query,
-            int(payload.get("top_k", 5)),
-            payload.get("video_type"),
-            embedding_provider,
-        )
+        limit = int(payload.get("top_k", 5))
+        category = payload.get("video_type")
+        if os.getenv("VIDEO_ASSISTANT_ENABLE_CLIP", "0") == "1" and any(
+            v.metadata.get("clip_image_index_path") for v in project.videos
+        ):
+            from backend.app.services.clip_embedding import build_clip_provider
+            try:
+                result = search_project(project, query, limit, category, provider or build_clip_provider())
+                clip_provider_error = None
+                return result
+            except (OSError, RuntimeError, ValueError) as exc:
+                clip_provider_error = str(exc)
+        return search_project(project, query, limit, category)
 
     @app.post("/projects/{project_id}/scripts")
+    @serialized
     def save_script(project_id: str, payload: dict):
         project = load_project_or_404(project_id)
         script = EditScript.from_dict(payload.get("script", payload))
@@ -462,6 +478,8 @@ def create_app():
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         return {"status": "success", "target": str(target)}
 
+    from backend.app.studio import install_studio
+    install_studio(app, data_root, store, load_project_or_404, load_video_or_404, run_search, task_queue, lock)
     frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
     if frontend_dir.exists():
         app.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")
@@ -470,4 +488,3 @@ def create_app():
 
 
 app = create_app() if FastAPI is not None else None
-

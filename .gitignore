@@ -4,6 +4,9 @@ __pycache__/
 .venv/
 data/cache/
 data/projects/
+data/processed/
+data/uploads/
+data/exports/
 *.log
 .env
 models/
@@ -33,4 +36,3 @@ backups/
 
 data/real_samples/stage1_results/asr_main_recheck/
 data/real_samples/stage1_results/asr_isolated_recheck/
-

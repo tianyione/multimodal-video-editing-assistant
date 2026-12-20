@@ -1,141 +1,130 @@
 <!doctype html>
 <html lang="zh-CN">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>音视频剪辑智能助手</title>
-    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
-    <style>
-      :root { color-scheme: light; font-family: "Microsoft YaHei", system-ui, sans-serif; background: #f4f7fb; color: #1f2937; }
-      body { margin: 0; }
-      header { background: #123b68; color: white; padding: 22px 6vw; }
-      header h1 { margin: 0 0 8px; font-size: 24px; }
-      header p { margin: 0; opacity: .85; }
-      main { max-width: 1180px; margin: 24px auto; padding: 0 18px 48px; }
-      .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
-      .card { background: white; border-radius: 12px; padding: 18px; box-shadow: 0 4px 18px #193b5b14; }
-      .card h2 { margin: 0 0 14px; font-size: 18px; }
-      label { display: block; margin: 9px 0 5px; color: #526173; font-size: 13px; }
-      textarea, input { width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 7px; padding: 9px; font: inherit; }
-      textarea { min-height: 210px; font-family: Consolas, monospace; font-size: 12px; }
-      .row { display: flex; gap: 8px; align-items: end; }
-      .row > * { flex: 1; }
-      button { border: 0; border-radius: 7px; padding: 9px 14px; background: #1769aa; color: white; cursor: pointer; margin-top: 12px; }
-      button.secondary { background: #64748b; }
-      button:disabled { opacity: .5; cursor: wait; }
-      pre { background: #0f172a; color: #dbeafe; border-radius: 7px; padding: 12px; white-space: pre-wrap; overflow: auto; font-size: 12px; }
-      .status { display: inline-flex; gap: 8px; align-items: center; padding: 6px 10px; border-radius: 99px; background: #e0f2fe; color: #075985; font-size: 13px; }
-      .ok { color: #166534; }
-      .error { color: #b91c1c; }
-      .hint { color: #64748b; font-size: 13px; line-height: 1.6; }
-      .progress { height: 8px; background: #e2e8f0; border-radius: 99px; overflow: hidden; margin: 10px 0; }
-      .progress > span { display: block; height: 100%; background: #16a34a; transition: width .2s ease; }
-      .subtitle-row { border-top: 1px solid #e2e8f0; padding: 8px 0; }
-      .subtitle-row input { margin: 3px 0; }
-      .shot-timeline { display: flex; gap: 4px; overflow-x: auto; padding: 10px 0 4px; }
-      .shot-block { min-width: 72px; border: 1px solid #93c5fd; border-radius: 7px; padding: 7px; background: #eff6ff; cursor: pointer; font-size: 11px; }
-      .shot-block:hover { background: #dbeafe; }
-      .shot-block strong { display: block; color: #1d4ed8; }
-    </style>
-  </head>
-  <body>
-    <div id="app">
-      <header>
-        <h1>基于多模态理解和 WebUI 的音视频剪辑智能助手</h1>
-        <p>阶段 0 工程联调页面。当前视觉能力使用本地规则替代器，云端接口尚未接通。</p>
-      </header>
-      <main>
-        <p class="status">{{ health.status }} · 视觉 {{ health.visual_provider }} · ASR {{ health.asr_mode }}</p>
-        <div v-if="processingStatus" class="hint">
-          处理状态：{{ processingStatus.status }} · {{ processingStatus.current_stage }} · {{ processingStatus.progress }}%
-          <div class="progress"><span :style="{ width: `${processingStatus.progress}%` }"></span></div>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>剪辑工作台 · 音视频剪辑智能助手</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/studio.css">
+  <script defer src="/vendor/vue.global.prod.js"></script>
+  <script defer src="/studio.js"></script>
+</head>
+<body>
+<div id="app" v-cloak>
+  <header>
+    <strong class="brand"><span class="mark">◩</span> 剪辑工作台</strong>
+    <select aria-label="打开项目" :value="pid" @change="openProject($event.target.value)" :disabled="busy">
+      <option value="">新项目</option>
+      <option v-for="p in projects" :value="p.project_id">{{p.name}}</option>
+    </select>
+    <button @click="newProject" :disabled="busy">＋ 新建项目</button>
+    <span class="spacer"></span>
+    <small class="desktop">{{health.clip_enabled ? 'CLIP · CPU' : '文本检索'}}　{{shots.length}} 个镜头</small>
+    <a href="/debug.html" target="_blank" rel="noopener" class="subtle">调试页 ↗</a>
+  </header>
+  <div class="status" role="status" :class="{error, busy}">
+    <i></i>{{message}}
+    <button v-if="pending.length && !busy" @click="analyze">继续分析 {{pending.length}} 段</button>
+  </div>
+  <main>
+    <aside class="library">
+      <div class="row"><h2>素材库 <small>{{videos.length}}</small></h2>
+        <button class="soft" @click="$refs.files.click()" :disabled="busy">＋ 导入视频</button>
+        <input hidden ref="files" type="file" accept=".mov,.mp4,.mkv" multiple @change="upload">
+      </div>
+      <form @submit.prevent="search" class="row search">
+        <input v-model="query" placeholder="搜索画面或对白" aria-label="搜索镜头" @input="results=null">
+        <button :disabled="busy || !shots.length || !query.trim()">搜索</button>
+      </form>
+      <div class="scroll">
+        <button class="drop" v-if="!videos.length" @click="$refs.files.click()" :disabled="busy"
+                @dragover.prevent @drop.prevent="upload">
+          <b>＋</b> 选择或拖入视频 <small>MP4 · MOV · MKV，可多选</small>
+        </button>
+        <template v-if="results">
+          <div class="row"><small>{{results.length}} 个候选镜头</small><button @click="results=null;query=''">返回素材</button></div>
+        </template>
+        <div v-for="v in videos" v-else-if="!shots.length || pending.length" class="filename">{{name(v)}} · {{v.status==='success'?'完成':'待分析'}}</div>
+        <article v-for="s in filtered" :key="s.video_id+s.shot_id" :class="{selected:active?.video_id===s.video_id && active?.shot_id===s.shot_id}">
+          <button class="thumb" @click="watch(s)" :title="name(video(s.video_id))">
+            <img loading="lazy" :src="frame(s)" alt="">
+            <span>镜头 {{s.number}}<small>{{name(video(s.video_id))}}</small><small>{{time(s.start)}} – {{time(s.end)}}</small></span>
+          </button>
+          <button class="plus" @click="add(s)" :disabled="busy" title="添加到时间轴">＋</button>
+        </article>
+      </div>
+    </aside>
+    <section class="monitor">
+      <div class="row">
+        <div class="tabs">
+          <button :class="{on:!preview}" @click="preview=false" :disabled="!active">素材</button>
+          <button :class="{on:preview}" @click="preview=true" :disabled="!output">成片</button>
         </div>
-        <div class="grid">
-          <section class="card">
-            <h2>项目与视频</h2>
-            <label>项目名称</label>
-            <input v-model="projectName" placeholder="例如：Mixkit 小样本验证" />
-            <button :disabled="busy" @click="createProject">创建项目</button>
-            <p v-if="project" class="hint">项目编号 {{ project.project_id }}</p>
-            <label>选择视频</label>
-            <input type="file" accept="video/mp4,video/x-matroska,video/quicktime" @change="selectFile" />
-            <button :disabled="busy || !project || !selectedFile" @click="uploadVideo">上传视频</button>
-            <button class="secondary" :disabled="busy || !video" @click="processVideo">处理视频</button>
-            <button class="secondary" :disabled="busy || !video" @click="queueProcessVideo">加入处理队列</button>
-            <button class="secondary" :disabled="busy || !video" @click="refreshStatus">刷新状态</button>
-            <button class="secondary" :disabled="busy || !video" @click="transcribeVideo">生成字幕</button>
-            <pre v-if="projectOutput">{{ projectOutput }}</pre>
-            <div v-if="shots.length" class="hint">
-              <strong>镜头列表</strong>
-              <div v-for="shot in shots" :key="shot.shot_id">{{ shot.shot_id }} · {{ shot.start_seconds }}s - {{ shot.end_seconds }}s · {{ shot.description }}</div>
-              <strong>镜头时间轴，点击镜头可填入裁剪范围</strong>
-              <div class="shot-timeline">
-                <div v-for="shot in shots" :key="`timeline-${shot.shot_id}`" class="shot-block" :style="{ width: shotWidth(shot) }" @click="selectShot(shot)">
-                  <strong>{{ shot.shot_id }}</strong>
-                  {{ shot.start_seconds.toFixed(1) }}s—{{ shot.end_seconds.toFixed(1) }}s
-                </div>
-              </div>
-            </div>
-          </section>
-          <section class="card">
-            <h2>Edit Script 校验</h2>
-            <label>脚本 JSON</label>
-            <textarea v-model="scriptText"></textarea>
-            <label>素材时长，秒</label>
-            <input v-model.number="sourceDuration" type="number" min="0" step="0.1" />
-            <button :disabled="busy" @click="validateScript">校验脚本</button>
-            <button class="secondary" :disabled="busy || !project" @click="saveScript">保存脚本版本</button>
-            <button class="secondary" :disabled="busy || !video" @click="renderScript">执行脚本导出</button>
-            <p v-if="scriptSaved" class="hint">{{ scriptSaved }}</p>
-            <pre v-if="validationOutput">{{ validationOutput }}</pre>
-            <pre v-if="scriptRenderOutput">{{ scriptRenderOutput }}</pre>
-          </section>
-          <section class="card">
-            <h2>最小裁剪导出</h2>
-            <p class="hint">当前接口使用本机路径，适合开发联调。脚本导出会先校验 Edit Script，再调用 FFmpeg。</p>
-            <label>源视频路径</label>
-            <input v-model="render.source" />
-            <label>输出视频路径</label>
-            <input v-model="render.target" />
-            <div class="row">
-              <div><label>开始秒数</label><input v-model.number="render.start_seconds" type="number" min="0" step="0.1" /></div>
-              <div><label>结束秒数</label><input v-model.number="render.end_seconds" type="number" min="0" step="0.1" /></div>
-            </div>
-            <button :disabled="busy" @click="renderTrim">执行裁剪</button>
-            <pre v-if="renderOutput">{{ renderOutput }}</pre>
-          </section>
-          <section class="card">
-            <h2>视觉替代接口</h2>
-            <p class="hint">输入代表帧的本机路径。结果会标注 local_rule_fallback，不能作为云端模型质量结果。</p>
-            <label>关键帧路径</label>
-            <input v-model="framePath" />
-            <button class="secondary" :disabled="busy" @click="describeFrame">生成描述</button>
-            <pre v-if="visualOutput">{{ visualOutput }}</pre>
-          </section>
-          <section class="card">
-            <h2>镜头检索与字幕</h2>
-            <label>检索词</label>
-            <input v-model="searchQuery" placeholder="例如：绿色画面、日落、面试" />
-            <button :disabled="busy || !project || !searchQuery" @click="searchProject">检索镜头</button>
-            <pre v-if="searchOutput">{{ searchOutput }}</pre>
-            <label>导入词级字幕 JSON</label>
-            <textarea v-model="subtitleText" placeholder='[{"start":0,"end":1.2,"text":"示例字幕"}]'></textarea>
-            <button class="secondary" :disabled="busy || !project || !video" @click="importSubtitles">保存字幕</button>
-            <p v-if="subtitleStatus" class="hint">{{ subtitleStatus }}</p>
-            <div v-if="subtitleRows.length" class="hint">
-              <strong>当前字幕</strong>
-              <div v-for="subtitle in subtitleRows" :key="subtitle.subtitle_id" class="subtitle-row">
-                {{ subtitle.start_seconds.toFixed(2) }}s - {{ subtitle.end_seconds.toFixed(2) }}s
-                <input v-model="subtitle.text" />
-                <button class="secondary" :disabled="busy" @click="saveSubtitle(subtitle)">保存这一条</button>
-              </div>
-            </div>
-          </section>
+        <a v-if="output" :href="outputUrl+'?download=true'" class="download" download>↓ 下载 MP4</a>
+      </div>
+      <div class="screen">
+        <video v-if="mediaUrl" :key="mediaUrl" :src="mediaUrl" ref="player" controls playsinline preload="auto"
+               @loadedmetadata="locate" @timeupdate="stopAtEnd" @error="mediaError"></video>
+        <div v-else class="empty"><span>▷</span>{{busy ? '正在准备画面' : '导入素材后在这里预览'}}</div>
+      </div>
+      <div v-if="preview && output" class="row caption"><span>成片 · {{output.duration.toFixed(2)}} 秒 · {{plan.resolution}}</span>
+        <small>{{output.audio?'含音轨':'无音轨'}} · {{(output.bytes/1048576).toFixed(1)}} MB</small>
+      </div>
+      <div class="caption" v-else-if="active">{{name(video(active.video_id))}} · 从 {{time(active.start)}} 开始</div>
+      <div v-else class="caption">本地预览</div>
+    </section>
+    <aside class="assistant">
+      <h2>剪辑要求</h2>
+      <textarea v-model="instruction" maxlength="500" :disabled="busy" placeholder="例如，先放森林瀑布，再接海边日落，各取4秒，交叉淡化，导出720p"></textarea>
+      <div class="chips">
+        <button v-for="example in examples" @click="instruction=example" :disabled="busy">{{example}}</button>
+      </div>
+      <button class="primary full" :disabled="busy || !ready || !instruction.trim()" @click="generate">生成剪辑方案</button>
+      <small>本地规则解析 · 可按场景、镜头编号或时间选片</small>
+      <div v-if="instruction!==plan.instruction && parts.length" class="notice">
+        要求有改动，请重新生成方案或
+        <button :disabled="busy" @click="instruction=plan.instruction">恢复原指令</button>
+      </div>
+      <div v-if="versions.length" class="history">
+        <label>已保存版本</label>
+        <select aria-label="恢复版本" :disabled="busy" :value="''" @change="restoreVersion($event)">
+          <option value="">选择版本回看</option>
+          <option v-for="s in versions" :value="s.version">V{{s.version}} · {{s.metadata.duration.toFixed(2)}} 秒 · {{s.metadata.output?'已导出':'草稿'}}</option>
+        </select>
+      </div>
+      <details v-if="saved"><summary>查看 Edit Script</summary><pre>{{JSON.stringify(saved,null,2)}}</pre></details>
+    </aside>
+    <section class="timeline">
+      <div class="row options">
+        <h2>时间轴 <small>{{parts.length}} 段 · {{duration.toFixed(2)}} 秒</small></h2>
+        <div class="spacer"></div>
+        <label>交叉淡化 <input type="number" min="0" max="3" step=".1" v-model.number="plan.fade" :disabled="busy || parts.length<2" @input="changed"> 秒</label>
+        <label><input type="checkbox" v-model="plan.mute" :disabled="busy" @change="changed"> 静音</label>
+        <select v-model="plan.resolution" aria-label="输出分辨率" :disabled="busy" @change="changed">
+          <option>480p</option><option>720p</option><option>1080p</option>
+        </select>
+        <button @click="submit(false)" :disabled="busy || !parts.length">保存版本</button>
+        <button class="primary" :disabled="busy || !parts.length" @click="submit(true)">渲染并预览</button>
+      </div>
+      <div v-if="!parts.length" class="hint">输入要求生成方案，或点击镜头旁的 ＋ 手动添加片段</div>
+      <div class="strip">
+        <div class="clip" v-for="(p,i) in parts" :key="i">
+          <button class="clipTitle" @click="watch(p)">
+            <img v-if="cover(p)" :src="frame(cover(p))" alt="">
+            <span>{{i+1}} · {{p.label || name(video(p.video_id))}}<small>{{name(video(p.video_id))}}</small></span>
+          </button>
+          <div class="row times">
+            <input type="number" min="0" step=".01" :max="video(p.video_id)?.duration_seconds" v-model.number="p.start" :disabled="busy" :aria-label="'片段'+(i+1)+'开始秒'" @input="changed">
+            <span>至</span>
+            <input type="number" min="0" step=".01" :max="video(p.video_id)?.duration_seconds" v-model.number="p.end" :disabled="busy" :aria-label="'片段'+(i+1)+'结束秒'" @input="changed"> 秒
+            <button :disabled="busy || !i" @click="move(i,-1)" title="左移">←</button>
+            <button :disabled="busy || i===parts.length-1" @click="move(i,1)" title="右移">→</button>
+            <button :disabled="busy" @click="remove(i)" title="移除">×</button>
+          </div>
         </div>
-        <p v-if="message" :class="messageClass">{{ message }}</p>
-      </main>
-    </div>
-    <script src="/app.js"></script>
-  </body>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
 </html>
-

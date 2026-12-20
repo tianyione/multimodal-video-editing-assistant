@@ -73,6 +73,13 @@ def validate_edit_script(script: EditScript, source_duration: float | None = Non
         ]
         if explicit_ranges:
             total = sum(end - start for start, end in explicit_ranges)
+            for item in clips:
+                if item.get("op") == "CONCAT" and item.get("transition") == "crossfade":
+                    fade = item.get("duration", 0)
+                    if not isinstance(fade, (int, float)) or fade <= 0:
+                        issues.append(ValidationIssue("时长约束", "clips", "交叉淡化需要正数时长"))
+                    else:
+                        total -= fade * (len(explicit_ranges) - 1)
             if abs(total - script.target_duration_seconds) > 0.5:
                 issues.append(
                     ValidationIssue(

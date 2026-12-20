@@ -76,13 +76,15 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
     """执行归一化、双路切分、代表帧、规则描述和 FAISS 工程索引。"""
 
     started = time.perf_counter()
-    source = Path(video.source_path)
+    source = Path(video.metadata.get("source_path") or video.source_path)
     if not source.exists():
         video.status = TaskStatus.FAILED
         raise FileNotFoundError(source)
     run_id = new_run_id()
     source_hash = sha256_file(source)
     target_dir = Path(output_root) / project.project_id / video.video_id
+    if (target_dir / "normalized.mp4").exists():
+        target_dir = target_dir / run_id
     target_dir.mkdir(parents=True, exist_ok=True)
     video.status = TaskStatus.RUNNING
     video.metadata.update(
@@ -109,6 +111,8 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
     pyscene = detect_pyscenedetect(normalized)
     boundaries = merge_boundaries(transnet, pyscene)
     shots = build_shots(boundaries, total_frames, fps)
+    if shots:
+        shots[-1].end_seconds = duration
     stages.append(
         {
             "name": "shot_detection",
@@ -422,4 +426,3 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
         "preflight_valid": preflight["valid"],
         "elapsed_seconds": video.metadata["elapsed_seconds"],
     }
-

@@ -1,0 +1,80 @@
+"""仅接受项目内已校验的剪辑脚本，统一画幅、帧率和音轨。"""
+
+import subprocess
+from pathlib import Path
+from uuid import uuid4
+
+from backend.app.services.media_tools import probe_media, run_ffmpeg
+
+
+def compile_timeline(project, script, output: Path):
+    videos = {v.video_id: v for v in project.videos}
+    selected = [videos[op["video_id"]] for op in script.clips if op["op"] == "SELECT"]
+    trims = [op for op in script.clips if op["op"] == "TRIM"]
+    export = script.clips[-1]
+    fade = next((op["duration"] for op in script.clips if op["op"] == "CONCAT"), 0)
+    audio = not export["mute"] and any(v.metadata.get("has_audio") for v in selected)
+    height = int(export["resolution"][:-1])
+    width = {480: 854, 720: 1280, 1080: 1920}[height]
+    args = ["-n", "-filter_complex_threads", "2"]
+    graph = []
+    elapsed = 0
+    for i, (video, trim) in enumerate(zip(selected, trims)):
+        start = trim["start_seconds"]
+        seconds = trim["end_seconds"] - start
+        # 逐输入精确 seek 并重编码，避免完整解码长视频的前缀。
+        args += ["-accurate_seek", "-ss", str(start), "-t", str(seconds),
+                 "-threads", "2", "-i", video.source_path]
+        graph.append(
+            f"[{i}:v:0]setpts=PTS-STARTPTS,fps=25,scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,"
+            f"tpad=stop_mode=clone:stop_duration=0.08,trim=duration={seconds},settb=AVTB[v{i}]"
+        )
+        if audio:
+            source = (f"[{i}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad"
+                      if video.metadata.get("has_audio") else "anullsrc=r=48000:cl=stereo")
+            graph.append(f"{source},atrim=duration={seconds},asetpts=PTS-STARTPTS[a{i}]")
+        if i == 0:
+            vout, aout = "[v0]", "[a0]"
+        else:
+            if fade:
+                graph.append(f"{vout}[v{i}]xfade=transition=fade:duration={fade}:offset={elapsed-fade:.6f}[cv{i}]")
+                if audio:
+                    graph.append(f"{aout}[a{i}]acrossfade=d={fade}[ca{i}]")
+            else:
+                inputs = f"{vout}{aout}[v{i}][a{i}]" if audio else f"{vout}[v{i}]"
+                outputs = f"[cv{i}][ca{i}]" if audio else f"[cv{i}]"
+                graph.append(f"{inputs}concat=n=2:v=1:a={int(audio)}{outputs}")
+            vout, aout = f"[cv{i}]", f"[ca{i}]"
+            elapsed -= fade
+        elapsed += seconds
+    args += ["-filter_complex", ";".join(graph), "-map", vout]
+    if audio:
+        args += ["-map", aout, "-c:a", "aac", "-b:a", "160k"]
+    # 逐段取整及叠化可能多产生一帧，按整条时间轴截断尾部。
+    args += ["-t", str(script.metadata["duration"]), "-c:v", "libx264", "-threads", "4", "-preset", "veryfast", "-crf", "19",
+             "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(output)]
+    return args
+
+
+def render_timeline(project, script, root):
+    directory = root / project.project_id
+    directory.mkdir(parents=True, exist_ok=True)
+    token = uuid4().hex
+    partial = directory / f"{token}.partial.mp4"
+    output = directory / f"{token}.mp4"
+    try:
+        run_ffmpeg(compile_timeline(project, script, partial))
+        info = probe_media(partial)
+        duration = float(info["format"]["duration"])
+        if not any(s["codec_type"] == "video" for s in info["streams"]):
+            raise ValueError("输出缺少视频轨道")
+        if abs(duration - script.metadata["duration"]) > 0.12:
+            raise ValueError(f"成片时长 {duration:.3f} 秒与计划偏差过大，请检查片段")
+        partial.replace(output)
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError("渲染失败，" + (exc.stderr or "")[-450:]) from exc
+    finally:
+        partial.unlink(missing_ok=True)
+    return {"id": token, "duration": duration, "bytes": output.stat().st_size,
+            "audio": any(s["codec_type"] == "audio" for s in info["streams"])}

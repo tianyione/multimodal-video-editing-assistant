@@ -1,0 +1,248 @@
+const blank = () => ({instruction: "", segments: [], resolution: "720p", fade: 0, mute: false, target: null});
+
+async function api(path, data) {
+  const options = {};
+  if (data !== undefined) {
+    options.method = "POST";
+    if (data instanceof FormData) options.body = data;
+    else {
+      options.headers = {"Content-Type": "application/json"};
+      options.body = JSON.stringify(data);
+    }
+  }
+  const response = await fetch(path, options);
+  if (!response.ok) {
+    const problem = await response.json().catch(() => ({}));
+    throw Error(typeof problem.detail === "string" ? problem.detail : "请检查片段时间、转场和输出参数");
+  }
+  return response.json();
+}
+
+Vue.createApp({
+  data() {
+    return {
+      projects: [], health: {}, pid: "", active: null, results: null, query: "",
+      plan: blank(), instruction: "", output: null, saved: null, preview: false,
+      busy: false, error: false, message: "正在打开本地工作台…"
+    };
+  },
+  computed: {
+    project() { return this.projects.find(p => p.project_id === this.pid); },
+    videos() { return this.project?.videos || []; },
+    pending() { return this.videos.filter(v => v.status !== "success"); },
+    ready() { return this.shots.length && !this.pending.length; },
+    versions() { return (this.project?.edit_scripts || []).filter(s => s.metadata?.plan?.segments).reverse(); },
+    shots() {
+      return this.videos.flatMap(v => v.shots.map(s => ({
+        video_id: v.video_id, shot_id: s.shot_id, start: s.start_seconds, end: s.end_seconds
+      }))).map((s, i) => ({...s, number: i+1}));
+    },
+    filtered() {
+      if (!this.results) return this.shots;
+      return this.results.map(r => this.shots.find(s => s.video_id === r.video_id && s.shot_id === r.shot_id)).filter(Boolean);
+    },
+    parts() { return this.plan.segments; },
+    duration() {
+      return this.parts.reduce((sum,p) => sum + p.end - p.start, 0) - Math.max(0,this.parts.length-1)*this.plan.fade;
+    },
+    base() { return "/projects/" + this.pid; },
+    outputUrl() { return this.output ? this.base+"/exports/"+this.output.id : ""; },
+    mediaUrl() {
+      return this.preview ? this.outputUrl : this.active ? this.base+"/videos/"+this.active.video_id+"/media" : "";
+    },
+    examples() {
+      return this.videos.length > 1 ? ["所有视频各取3秒", "第2个视频和第1个视频各取3秒，交叉淡化"] :
+        ["截取前3秒", "截取0到2秒和3到5秒", "第1个镜头"];
+    }
+  },
+  methods: {
+    name(v) { return v?.metadata.original_filename || "本地视频"; },
+    video(id) { return this.videos.find(v => v.video_id === id); },
+    cover(p) { return this.shots.find(s => s.video_id === p.video_id && (p.shot_id ? s.shot_id === p.shot_id : s.end > p.start)); },
+    time(t) {
+      const ticks = Math.round(t*10);
+      return Math.floor(ticks/600)+":"+String(Math.floor(ticks/10)%60).padStart(2,"0")+"."+ticks%10;
+    },
+    frame(s) { return this.base+"/videos/"+s.video_id+"/frames/"+s.shot_id; },
+    async run(action) {
+      if (this.busy) return;
+      this.busy = true;
+      this.error = false;
+      try { await action(); }
+      catch (e) {
+        this.error = true;
+        this.message = e.message === "Failed to fetch" ? "本地服务连接中断，请检查服务后刷新页面" : e.message;
+      } finally { this.busy = false; }
+    },
+    remember(id) {
+      this.pid = id;
+      localStorage.setItem("studioProject",id);
+      history.replaceState(null,"",id ? "?project="+id : "/");
+    },
+    openProject(id) {
+      this.remember(id);
+      this.plan = blank();
+      this.saved = this.output = this.results = null;
+      this.query = this.instruction = "";
+      this.preview = this.error = false;
+      this.active = this.shots[0] || null;
+      if (this.versions.length) this.restore(this.versions[0]);
+      this.message = this.help();
+    },
+    help() {
+      if (this.pending.length) return "部分视频待处理，请点击继续分析";
+      if (!this.shots.length) return "导入一个或多个视频，将自动创建项目并分析素材";
+      if (this.videos.some(v => v.metadata.clip_status !== "success")) return "部分素材缺少 CLIP 索引，可按镜头编号或时间剪辑";
+      if (this.videos.some(v => v.metadata.asr_status === "failed_isolated_environment")) return "部分音轨转写失败，仍可按画面和时间剪辑";
+      return this.output ? "已恢复上次成片，可播放、下载或修改剪辑要求" : "素材已就绪，请输入剪辑要求，或从左侧添加镜头";
+    },
+    async create(name) {
+      const p = await api("/projects",{name});
+      this.projects.unshift(p);
+      this.openProject(p.project_id);
+    },
+    newProject() {
+      const name = window.prompt("项目名称","我的剪辑");
+      if (name?.trim()) this.run(() => this.create(name.trim()));
+    },
+    async refresh() {
+      const updated = await api(this.base);
+      this.projects.splice(this.projects.indexOf(this.project),1,updated);
+    },
+    async wait(job) {
+      localStorage.setItem("job:"+this.pid,job.task_id);
+      for (;;) {
+        await new Promise(resolve => setTimeout(resolve,800));
+        const task = await api("/tasks/"+job.task_id);
+        if (["success","failed"].includes(task.status)) {
+          localStorage.removeItem("job:"+this.pid);
+          await this.refresh();
+          if (task.status === "failed") throw Error(task.error);
+          return task.result;
+        }
+      }
+    },
+    upload(event) {
+      const files = Array.from(event.dataTransfer?.files || event.target.files);
+      this.$refs.files.value = "";
+      if (!files.length) return;
+      this.run(async () => {
+        if (!this.pid) await this.create(files[0].name.replace(/\.[^.]+$/,""));
+        this.results = null;
+        for (const file of files) {
+          this.message = "正在上传 "+file.name;
+          const data = new FormData();
+          data.append("file",file);
+          await api(this.base+"/videos",data);
+          await this.refresh();
+        }
+        await this.processPending();
+      });
+    },
+    analyze() { this.run(() => this.processPending()); },
+    async processPending() {
+      const pending = this.pending;
+      for (const [i,v] of pending.entries()) {
+        this.message = "分析素材 "+(i+1)+" / "+pending.length+" · "+this.name(v)+" · 正在切镜、识别语音并建立索引";
+        await this.wait(await api(this.base+"/videos/"+v.video_id+"/process/async",{}));
+        if (!this.active) this.watch(this.shots[0]);
+      }
+      this.message = this.help();
+    },
+    watch(s) {
+      this.$refs.player?.pause();
+      this.preview = false;
+      this.active = s;
+      this.$nextTick(this.locate);
+    },
+    stopAtEnd(event) {
+      const player = event.target;
+      if (!this.preview && this.active && !player.paused && player.currentTime >= this.active.end) {
+        player.pause();
+      }
+    },
+    locate() {
+      const player = this.$refs.player;
+      if (player && !this.preview && this.active && player.readyState) player.currentTime = this.active.start;
+    },
+    mediaError() { this.message = "媒体无法播放，请检查本地文件或重新渲染"; this.error = true; },
+    search() {
+      this.run(async () => {
+        this.message = "正在检索镜头…";
+        this.results = await api(this.base+"/candidates?q="+encodeURIComponent(this.query));
+        this.message = this.results.length ? "点击候选画面查看原片，点击 ＋ 加入时间轴" : "没有匹配的镜头，请更换关键词";
+      });
+    },
+    changed() {
+      this.error = this.preview = false;
+      this.plan.target = null;
+      this.saved = this.output = null;
+      this.message = "时间轴已修改，请保存版本或重新渲染";
+    },
+    add(s) {
+      this.parts.push({video_id:s.video_id,shot_id:s.shot_id,start:s.start,end:s.end,label:"镜头 "+s.number});
+      this.changed();
+      this.watch(s);
+    },
+    remove(i) {
+      this.parts.splice(i,1);
+      if (this.parts.length < 2) this.plan.fade = 0;
+      this.changed();
+    },
+    move(i,offset) {
+      this.parts.splice(i+offset,0,this.parts.splice(i,1)[0]);
+      this.changed();
+    },
+    restore(script) {
+      this.saved = script;
+      this.plan = JSON.parse(JSON.stringify(script.metadata.plan));
+      this.instruction = this.plan.instruction;
+      this.active = this.parts[0];
+      this.output = script.metadata.output || null;
+      this.preview = Boolean(this.output);
+      this.$nextTick(this.locate);
+    },
+    restoreVersion(event) {
+      const script = this.versions.find(s => String(s.version) === event.target.value);
+      if (script) {
+        this.restore(script);
+        this.message = "已打开版本 V"+script.version;
+        this.error = false;
+      }
+      event.target.value = "";
+    },
+    generate() {
+      this.run(async () => {
+        this.message = "正在解析要求，检索候选镜头并校验时间…";
+        this.restore(await api(this.base+"/plan",{instruction:this.instruction}));
+        this.message = "方案已生成，请核对候选画面、顺序和时长，确认后点击「渲染并预览」";
+      });
+    },
+    submit(render) {
+      this.run(async () => {
+        if (this.instruction !== this.plan.instruction) throw Error("剪辑要求已修改，请先重新生成方案，或恢复原指令");
+        this.message = render ? "FFmpeg 正在渲染成片，完成后将打开预览…" : "正在保存版本…";
+        const res = await api(this.base+(render?"/exports":"/timeline"),this.plan);
+        const script = render ? await this.wait(res) : res;
+        if (!render) await this.refresh();
+        this.restore(script);
+        this.message = "已保存版本 V"+script.version+(render?" · 成片已就绪，可播放或下载":"");
+      });
+    }
+  },
+  mounted() {
+    this.run(async () => {
+      this.health = await api("/health");
+      this.projects = (await api("/projects")).projects;
+      const id = new URLSearchParams(location.search).get("project") || localStorage.getItem("studioProject");
+      const chosen = this.projects.find(p => p.project_id === id) || this.projects.find(p => p.edit_scripts.some(s => s.metadata?.output));
+      this.openProject(chosen?.project_id || "");
+      const key = "job:"+this.pid;
+      if (localStorage.getItem(key)) {
+        this.message = "正在恢复后台任务…";
+        try { await this.wait({task_id:localStorage.getItem(key)}); }
+        finally { localStorage.removeItem(key); this.openProject(this.pid); }
+      }
+    });
+  }
+}).mount("#app");

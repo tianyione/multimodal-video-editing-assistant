@@ -15,7 +15,12 @@ class ProjectStore:
     def save(self, project: Project) -> Path:
         self.root.mkdir(parents=True, exist_ok=True)
         target = self.root / f"{project.project_id}.json"
-        target.write_text(json.dumps(asdict(project), ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary = target.with_suffix(f".{new_run_id()}.tmp")
+        try:
+            temporary.write_text(json.dumps(asdict(project), ensure_ascii=False, indent=2), encoding="utf-8")
+            temporary.replace(target)
+        finally:
+            temporary.unlink(missing_ok=True)
         return target
 
     def snapshot(self, project: Project, reason: str) -> Path:
