@@ -1,0 +1,234 @@
+{
+  "data_role": "engineering_development_sample",
+  "annotation_status": "assistant_draft_pending_human_review",
+  "basis": "仅按各镜头代表帧标注，代拟描述及相关项，未接入视觉 API",
+  "descriptions": {
+    "mixkit_interview_job_6052/shot_0001": "红衣男子拿纸面试，桌边黄色郁金香",
+    "mixkit_interview_office_5660/shot_0001": "戴眼镜的女面试官在办公桌前记录",
+    "mixkit_sunset_beach_2168/shot_0001": "棕榈树剪影，海滩上空红色日落",
+    "mixkit_waterfall_forest_2213/shot_0001": "绿色树林间岩壁瀑布，白色水雾",
+    "wikimedia_wikipedia20_darya_avner/shot_0001": "黑背景小窗口，一男一女对镜头微笑",
+    "wikimedia_wikipedia20_darya_avner/shot_0002": "穿绿衣的男子被宾客举起，新娘在前景",
+    "wikimedia_wikipedia20_darya_avner/shot_0003": "白纱新娘挽着穿黑金礼服的男子",
+    "wikimedia_wikipedia20_darya_avner/shot_0004": "窗边男子掀起新娘的头纱",
+    "wikimedia_wikipedia20_darya_avner/shot_0005": "黑底视频窗口，女子转头看绿衣男子",
+    "wikimedia_wikipedia20_darya_avner/shot_0006": "维基百科英文诗歌条目，Poetry 标题",
+    "wikimedia_wikipedia20_darya_avner/shot_0007": "网页标题 Yehuda Amichai",
+    "wikimedia_wikipedia20_darya_avner/shot_0008": "窗前绿衣男子和女子相拥",
+    "wikimedia_wikipedia20_darya_avner/shot_0009": "黑底彩色手绘图标，爱心与人像",
+    "wikimedia_wp25post1/shot_0001": "白底两张人物视频截图",
+    "wikimedia_wp25post1/shot_0002": "三张人物视频卡片叠放在白色背景",
+    "wikimedia_wp25post1/shot_0003": "多张人物照片拼贴淡出",
+    "wikimedia_wp25post1/shot_0004": "黑色背景，输入框显示 8 edit",
+    "wikimedia_wp25post1/shot_0005": "白底搜索栏显示 8 editors",
+    "wikimedia_wp25post1/shot_0006": "地图上方的搜索框显示 8 s",
+    "wikimedia_wp25post1/shot_0007": "舞蹈网页背景叠加搜索框",
+    "wikimedia_wp25post1/shot_0008": "食物特写和 watch now 字样",
+    "wikimedia_wp25post1/shot_0009": "钢琴旁的女性作曲家黑白老照片",
+    "wikimedia_wp25post1/shot_0010": "黑白人头侧面插图和齿轮",
+    "wikimedia_wp25post1/shot_0011": "白色背景的维基百科标志"
+  },
+  "queries": [
+    {
+      "id": "frame_01",
+      "query": "拿着材料应聘的年轻人",
+      "relevant": [
+        "mixkit_interview_job_6052/shot_0001"
+      ]
+    },
+    {
+      "id": "frame_02",
+      "query": "求职者对面的女士在写东西",
+      "relevant": [
+        "mixkit_interview_office_5660/shot_0001"
+      ]
+    },
+    {
+      "id": "frame_03",
+      "query": "傍晚海岸的树影",
+      "relevant": [
+        "mixkit_sunset_beach_2168/shot_0001"
+      ]
+    },
+    {
+      "id": "frame_04",
+      "query": "山林里的水往下飞溅",
+      "relevant": [
+        "mixkit_waterfall_forest_2213/shot_0001"
+      ]
+    },
+    {
+      "id": "frame_05",
+      "query": "小窗中两个人并排出镜",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0001",
+        "wikimedia_wikipedia20_darya_avner/shot_0005"
+      ]
+    },
+    {
+      "id": "frame_06",
+      "query": "婚礼上有人被抬起来",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0002"
+      ]
+    },
+    {
+      "id": "frame_07",
+      "query": "穿金色花纹礼服的人陪着新娘",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0003"
+      ]
+    },
+    {
+      "id": "frame_08",
+      "query": "揭开婚纱的画面",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0004"
+      ]
+    },
+    {
+      "id": "frame_09",
+      "query": "英文网页里讲诗的段落",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0006"
+      ]
+    },
+    {
+      "id": "frame_10",
+      "query": "找 Amichai 的介绍页面",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0007"
+      ]
+    },
+    {
+      "id": "frame_11",
+      "query": "靠窗拥抱的两个人",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0008"
+      ]
+    },
+    {
+      "id": "frame_12",
+      "query": "很多彩色的小图案",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0009"
+      ]
+    },
+    {
+      "id": "frame_13",
+      "query": "几个人的头像拼成一张图",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0001",
+        "wikimedia_wp25post1/shot_0002",
+        "wikimedia_wp25post1/shot_0003"
+      ]
+    },
+    {
+      "id": "frame_14",
+      "query": "输入了 editors 的一幕",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0005"
+      ]
+    },
+    {
+      "id": "frame_15",
+      "query": "地图上有输入框",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0006"
+      ]
+    },
+    {
+      "id": "frame_16",
+      "query": "跳舞的页面",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0007"
+      ]
+    },
+    {
+      "id": "frame_17",
+      "query": "美食上面有英文提示",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0008"
+      ]
+    },
+    {
+      "id": "frame_18",
+      "query": "女音乐家坐在琴边",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0009"
+      ]
+    },
+    {
+      "id": "frame_19",
+      "query": "头脑内部的机械示意图",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0010"
+      ]
+    },
+    {
+      "id": "frame_20",
+      "query": "百科全书的片尾标识",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0011"
+      ]
+    },
+    {
+      "id": "frame_21",
+      "query": "桌上有黄花的应聘场景",
+      "relevant": [
+        "mixkit_interview_job_6052/shot_0001"
+      ]
+    },
+    {
+      "id": "frame_22",
+      "query": "落日映着海面",
+      "relevant": [
+        "mixkit_sunset_beach_2168/shot_0001"
+      ]
+    },
+    {
+      "id": "frame_23",
+      "query": "树林和飞瀑",
+      "relevant": [
+        "mixkit_waterfall_forest_2213/shot_0001"
+      ]
+    },
+    {
+      "id": "frame_24",
+      "query": "婚礼上穿白裙的人",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0002",
+        "wikimedia_wikipedia20_darya_avner/shot_0003",
+        "wikimedia_wikipedia20_darya_avner/shot_0004"
+      ]
+    },
+    {
+      "id": "frame_25",
+      "query": "绿色上衣的男人在窗户边",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0008"
+      ]
+    },
+    {
+      "id": "frame_26",
+      "query": "一幅侧脸的画",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0010"
+      ]
+    },
+    {
+      "id": "frame_27",
+      "query": "钢琴的老相片",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0009"
+      ]
+    },
+    {
+      "id": "frame_28",
+      "query": "白底的 Wikipedia 字样",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0011"
+      ]
+    }
+  ]
+}

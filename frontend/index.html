@@ -32,6 +32,46 @@
         <button class="soft" @click="$refs.files.click()" :disabled="busy">＋ 导入视频</button>
         <input hidden ref="files" type="file" accept=".mov,.mp4,.mkv" multiple @change="upload">
       </div>
+      <div class="row library-tabs">
+        <div class="tabs">
+          <button :class="{on:!captionsOpen}" @click="captionsOpen=false">镜头</button>
+          <button :class="{on:captionsOpen}" @click="captionsOpen=true" :disabled="!source">原片字幕 · {{cues.length}}</button>
+        </div>
+        <select aria-label="导入语音语言" title="仅作用于新导入的视频" v-model="speech" :disabled="busy">
+          <option value="">语音默认</option><option value="zh">中文</option>
+          <option value="en">英文</option><option value="auto">自动检测</option>
+        </select>
+      </div>
+      <template v-if="captionsOpen && source">
+        <div class="row search">
+          <input v-model="cueQuery" placeholder="查找这段视频的对白" aria-label="查找对白">
+          <button :disabled="busy" @click="editCue(null)">＋ 新增</button>
+        </div>
+        <div class="scroll cues">
+          <small>{{name(source)}} · 点击对白定位，＋ 按句剪辑</small>
+          <form v-if="editing" class="cue-editor" @submit.prevent="saveCue()">
+            <div class="row times">
+              <input type="number" step="any" min="0" aria-label="字幕开始秒" v-model.number="editing.start_seconds" required>至
+              <input type="number" step="any" min="0" aria-label="字幕结束秒" v-model.number="editing.end_seconds" required>秒
+            </div>
+            <textarea v-model="editing.text" aria-label="字幕文本" maxlength="300" required></textarea>
+            <div class="row">
+              <button type="button" v-if="editing.subtitle_id" :disabled="busy" @click="saveCue(true)">删除</button>
+              <button type="button" @click="editing=null">取消</button>
+              <button class="primary" :disabled="busy">保存字幕</button>
+            </div>
+          </form>
+          <p v-if="!matches.length">{{cues.length?'没有匹配的对白':'未检测到有效语音或转写尚未完成，可手动新增字幕。'}}</p>
+          <div v-for="c in matches" :key="c.subtitle_id" class="row cue">
+            <button class="cue-text" @click="watch(cuePart(c))">
+              <small>{{time(c.start_seconds)}} – {{time(c.end_seconds)}}</small>{{c.text}}
+            </button>
+            <button :disabled="busy" @click="editCue(c)">改</button>
+            <button :disabled="busy" title="按字幕加入时间轴" @click="add(cuePart(c))">＋</button>
+          </div>
+        </div>
+      </template>
+      <template v-else>
       <form @submit.prevent="search" class="row search">
         <input v-model="query" placeholder="搜索画面或对白" aria-label="搜索镜头" @input="results=null">
         <button :disabled="busy || !shots.length || !query.trim()">搜索</button>
@@ -48,11 +88,12 @@
         <article v-for="s in filtered" :key="s.video_id+s.shot_id" :class="{selected:active?.video_id===s.video_id && active?.shot_id===s.shot_id}">
           <button class="thumb" @click="watch(s)" :title="name(video(s.video_id))">
             <img loading="lazy" :src="frame(s)" alt="">
-            <span>镜头 {{s.number}}<small>{{name(video(s.video_id))}}</small><small>{{time(s.start)}} – {{time(s.end)}}</small></span>
+            <span>{{s.text || '镜头 '+s.number}}<small>{{name(video(s.video_id))}}</small><small>{{time(s.start)}} – {{time(s.end)}}</small></span>
           </button>
           <button class="plus" @click="add(s)" :disabled="busy" title="添加到时间轴">＋</button>
         </article>
       </div>
+      </template>
     </aside>
     <section class="monitor">
       <div class="row">
@@ -60,7 +101,12 @@
           <button :class="{on:!preview}" @click="preview=false" :disabled="!active">素材</button>
           <button :class="{on:preview}" @click="preview=true" :disabled="!output">成片</button>
         </div>
-        <a v-if="output" :href="outputUrl+'?download=true'" class="download" download>↓ 下载 MP4</a>
+        <div class="row downloads" v-if="output">
+          <template v-if="output.subtitle_count">
+            <a v-for="f in ['srt','ass']" :href="outputUrl+'/subtitles/'+f" download>{{f.toUpperCase()}}</a>
+          </template>
+          <a :href="outputUrl+'?download=true'" class="download" download>↓ 下载 MP4</a>
+        </div>
       </div>
       <div class="screen">
         <video v-if="mediaUrl" :key="mediaUrl" :src="mediaUrl" ref="player" controls playsinline preload="auto"
@@ -117,6 +163,7 @@
         <div class="spacer"></div>
         <label>交叉淡化 <input type="number" min="0" max="3" step=".1" v-model.number="plan.fade" :disabled="busy || parts.length<2" @input="changed"> 秒</label>
         <label><input type="checkbox" v-model="plan.mute" :disabled="busy" @change="changed"> 静音</label>
+        <label><input type="checkbox" v-model="plan.subtitles" :disabled="busy" @change="changed"> 烧录字幕</label>
         <select v-model="plan.resolution" aria-label="输出分辨率" :disabled="busy" @change="changed">
           <option>480p</option><option>720p</option><option>1080p</option>
         </select>

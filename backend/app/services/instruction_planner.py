@@ -41,6 +41,11 @@ class Concat(StrictObject):
     duration: float = Field(ge=0, le=3)
 
 
+class Subtitle(StrictObject):
+    op: Literal["SUBTITLE"]
+    source: Literal["project"]
+
+
 class Export(StrictObject):
     op: Literal["EXPORT"]
     resolution: Literal["480p", "720p", "1080p"]
@@ -48,13 +53,13 @@ class Export(StrictObject):
     format: Literal["mp4"]
 
 
-Operation = Annotated[Select | Trim | Concat | Export, Field(discriminator="op")]
+Operation = Annotated[Select | Trim | Concat | Subtitle | Export, Field(discriminator="op")]
 
 
 class Draft(StrictObject):
     task: Literal["compose"]
     target_duration_seconds: float | None = Field(gt=0)
-    clips: list[Operation] = Field(min_length=3, max_length=66)
+    clips: list[Operation] = Field(min_length=3, max_length=67)
 
 
 class Clarify(StrictObject):
@@ -104,11 +109,13 @@ def context(project, record, lookup=None):
         shots.append({"shot": n, "source": sources[video.video_id], "start": shot.start_seconds,
                       "end": min(shot.end_seconds, video.duration_seconds),
                       "description": (shot.description or "")[:120],
-                      "audio": bool(video.metadata.get("has_audio"))})
+                      "audio": bool(video.metadata.get("has_audio")),
+                      "has_subtitles": bool(shot.transcript)})
     prior = record["current"]
     current = None
     if prior:
         current = {key: prior[key] for key in ("resolution", "fade", "mute", "target")}
+        current["subtitles"] = prior.get("subtitles", False)
         current["segments"] = [
             {"shot": numbers.get((part["video_id"], part["shot_id"])), "source": sources[part["video_id"]],
              "start": part["start"], "end": part["end"], "label": part["label"]}
@@ -152,11 +159,14 @@ def to_plan(project, record, reply: Draft):
             raise ValueError("硬切时长应为零，交叉淡化时长应大于零")
         fade = join.duration
         index += 1
+    subtitles = index < len(ops) and isinstance(ops[index], Subtitle)
+    if subtitles:
+        index += 1
     if not parts or index != len(ops) - 1 or not isinstance(ops[index], Export):
         raise ValueError("操作顺序应为 SELECT、TRIM 成对出现，多段时 CONCAT，最后一次 EXPORT")
     export = ops[index]
     plan = Plan(instruction=record["instruction"], segments=parts, resolution=export.resolution,
-                mute=export.mute, fade=fade, target=reply.target_duration_seconds)
+                mute=export.mute, fade=fade, target=reply.target_duration_seconds, subtitles=subtitles)
     make_script(project, plan)
     plan.request_id = record["id"]
     return plan
@@ -179,7 +189,8 @@ SYSTEM = """你负责把中文剪辑要求转为符合 Schema 的 JSON。镜头�
 source 是视频序号，shot 是全项目镜头编号。candidates 按相关性排序，仅供参考，不保证命中。
 只引用给定镜头。对上一版的修改须返回修改后的完整脚本，保留未要求修改的设置。
 SELECT 选镜头，TRIM 用源素材绝对秒数，每段至少 0.08 秒。多段追加一个 CONCAT，
-总时长扣除每处交叉淡化的重叠。最后 EXPORT。目标未指定填 null。不得提供路径或命令。
+总时长扣除每处交叉淡化的重叠。需要烧录已有字幕时在 EXPORT 前插入 {"op":"SUBTITLE","source":"project"}。
+最后 EXPORT。目标未指定填 null。不得提供路径或命令。
 缺少所需画面、意图不明或约束冲突时返回 clarify，避免猜测或伪造。
 例一，首镜头为 0 到 5 秒，截前两秒并静音。
 {"task":"compose","target_duration_seconds":2,"clips":[{"op":"SELECT","shot":1,"label":"开头"},

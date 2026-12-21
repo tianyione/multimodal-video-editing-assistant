@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any, Iterable
 
 from backend.app.services.asr_pipeline import format_srt_time
@@ -22,7 +23,7 @@ def split_word_timestamps(
         if not current_words:
             return
         text = "".join(str(item.get("word", "")) for item in current_words).strip()
-        if not text:
+        if not text or current_words[-1]["end"] <= current_words[0]["start"]:
             current_words.clear()
             return
         records.append(
@@ -44,31 +45,49 @@ def split_word_timestamps(
             "start": float(raw["start"]),
             "end": float(raw["end"]),
         }
-        if previous_end is not None and current_words and item["start"] - previous_end >= pause_seconds:
-            flush()
+        if not math.isfinite(item["start"]) or not math.isfinite(item["end"]):
+            continue
+        item["start"] = max(0, item["start"], previous_end or 0)
+        item["end"] = max(item["start"], item["end"])
+        if current_words:
+            length = sum(len(w["word"].strip()) for w in current_words)
+            pause = item["start"] - previous_end
+            if (pause >= pause_seconds or (pause >= 0.3 and length >= 8) or
+                    length + len(item["word"].strip()) > max_chars):
+                flush()
         current_words.append(item)
         compact_text = "".join(str(entry["word"]).replace(" ", "") for entry in current_words)
         token = item["word"].strip()
-        if (token and token[-1] in "。！？；.!?;") or len(compact_text) >= max_chars:
+        if (token and token[-1] in "。！？；.!?;") or len(compact_text) >= max_chars or (
+                token and token[-1] in "，,：" and len(compact_text) >= 10):
             flush()
         previous_end = item["end"]
     flush()
     return records
 
 
-def validate_subtitles(records: list[dict[str, Any]]) -> list[str]:
+def validate_subtitles(records: list[dict[str, Any]], duration=None) -> list[str]:
     issues: list[str] = []
     previous_end = 0.0
     for index, record in enumerate(records):
-        start = float(record.get("start", 0))
-        end = float(record.get("end", 0))
-        text = str(record.get("text", "")).strip()
+        try:
+            start = float(record["start"])
+            end = float(record["end"])
+        except (TypeError, ValueError, KeyError):
+            issues.append(f"records[{index}] 请填写有效的起止秒数")
+            continue
+        if not math.isfinite(start) or not math.isfinite(end) or start < 0 or (
+                duration is not None and end > duration + 1e-6):
+            issues.append(f"records[{index}] 时间超出素材范围")
+        text = record.get("text")
         if end <= start:
             issues.append(f"records[{index}] 结束时间必须晚于开始时间")
         if start < previous_end:
             issues.append(f"records[{index}] 与上一条字幕重叠")
-        if not text:
+        if not isinstance(text, str) or not text.strip():
             issues.append(f"records[{index}] 文本不能为空")
+        if not isinstance(record.get("words", []), list):
+            issues.append(f"records[{index}] 词级时间戳应为数组")
         previous_end = end
     return issues
 
@@ -89,13 +108,14 @@ def records_to_ass(records: list[dict[str, Any]], style: str = "Default") -> str
         "",
         "[V4+ Styles]",
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding",
-        "Style: Default,Microsoft YaHei,48,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,2,1,2,40,40,40,1",
+        "Style: Default,Microsoft YaHei,64,&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,3,1,2,70,70,65,1",
         "",
         "[Events]",
         "Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text",
     ]
     for record in records:
-        text = str(record["text"]).replace("\n", r"\\N")
+        plain = str(record["text"]).translate(str.maketrans("\\{}", "＼｛｝"))
+        text = r"\N".join(plain.splitlines())
         lines.append(
             f"Dialogue: 0,{ass_time(float(record['start']))},{ass_time(float(record['end']))},{style},,0,0,0,,{text}"
         )
@@ -113,7 +133,48 @@ def update_subtitle(records: list[dict[str, Any]], index: int, *, text: str | No
         record["start"] = float(start)
     if end is not None:
         record["end"] = float(end)
+    if record != records[index]:
+        record["words"] = []
     issues = validate_subtitles(updated)
     if issues:
         raise ValueError("；".join(issues))
     return updated
+
+
+def records_to_srt(records):
+    return "\n".join(
+        f"{i}\n{format_srt_time(r['start'])} --> {format_srt_time(r['end'])}\n{r['text']}\n"
+        for i, r in enumerate(records, 1)
+    )
+
+
+def timeline_subtitles(project, segments, fade):
+    """按时间轴顺序投影原字幕，叠化区在中点交接。已改写的句子不套用旧词时间戳。"""
+    videos = {video.video_id: video for video in project.videos}
+    offset = 0.0
+    records = []
+    for index, part in enumerate(segments):
+        left = part.start + (fade / 2 if index else 0)
+        right = part.end - (fade / 2 if index < len(segments) - 1 else 0)
+        for cue in videos[part.video_id].subtitles:
+            start, end = max(left, cue.start_seconds), min(right, cue.end_seconds)
+            if end - start < 0.04:
+                continue
+            text = cue.text
+            if cue.words and (start > cue.start_seconds or end < cue.end_seconds):
+                try:
+                    text = "".join(w["word"] for w in cue.words
+                                   if start <= (float(w["start"]) + float(w["end"])) / 2 < end).strip()
+                except (KeyError, ValueError, TypeError):
+                    raise ValueError(f"字幕 {cue.subtitle_id} 的词级时间戳无效") from None
+                if not text:
+                    continue
+            records.append(dict(start=round(offset + start - part.start, 3),
+                                end=round(offset + end - part.start, 3), text=text))
+        offset += part.end - part.start - fade
+    issues = validate_subtitles(records)
+    if issues:
+        raise ValueError("；".join(issues))
+    if not records:
+        raise ValueError("所选时间段没有可用字幕，请先添加字幕或取消烧录")
+    return records

@@ -1,0 +1,45 @@
+{
+  "data_role": "engineering_development_sample",
+  "date": "2026-12-21",
+  "license": "CC BY-SA 4.0",
+  "license_url": "https://creativecommons.org/licenses/by-sa/4.0/",
+  "changes": "仅截取开头并转码至 720p H.264/AAC，验收成片另行切段、重排和加简体字幕。仓库不含原始媒体。",
+  "samples": [
+    {
+      "file": "河南方言.mp4",
+      "subject": "oral",
+      "author": "Wikitongues, Ying Li",
+      "source": "https://commons.wikimedia.org/wiki/File:WIKITONGUES-_Ying_speaking_Henan_Chinese.webm",
+      "excerpt_seconds": [
+        0,
+        52
+      ],
+      "sha256": "a2291988aff0a948e3e035f1e5cb6dbfc652ccb16c553616148691ebfac2934a",
+      "diagnostic_terms": [
+        "河南省",
+        "南阳市",
+        "唐河县",
+        "湖北省",
+        "中原官话",
+        "普通话"
+      ]
+    },
+    {
+      "file": "贵阳话.mp4",
+      "subject": "dialogue",
+      "author": "Wikitongues, Brian Zhao",
+      "source": "https://commons.wikimedia.org/wiki/File:WIKITONGUES-_Changjiu_and_Chaofen_speaking_Guiyangese.webm",
+      "excerpt_seconds": [
+        0,
+        40
+      ],
+      "sha256": "a4a5f352c87efa1cf52050c1f5281260d4a9c9fd81bc73657199b1920a21d54e",
+      "diagnostic_terms": [
+        "贵州省",
+        "贵阳市",
+        "端午节",
+        "热闹"
+      ]
+    }
+  ]
+}

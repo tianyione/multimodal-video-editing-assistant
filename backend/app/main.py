@@ -31,7 +31,7 @@ def create_app(instruction_provider=None):
     from backend.app.services.media_tools import probe_media
     from backend.app.services.project_pipeline import assign_transcripts_to_shots, new_project, new_video, process_video
     from backend.app.services.search_pipeline import search_project
-    from backend.app.services.subtitle_pipeline import records_to_ass, update_subtitle, validate_subtitles
+    from backend.app.services.subtitle_pipeline import records_to_ass, records_to_srt, update_subtitle, validate_subtitles
     from backend.app.services.task_queue import LocalTaskQueue
     from backend.app.storage.project_store import ProjectStore
 
@@ -97,13 +97,17 @@ def create_app(instruction_provider=None):
 
     @app.post("/projects/{project_id}/videos")
     @serialized
-    def upload_video(project_id: str, file: UploadFile = File(...)):
+    def upload_video(project_id: str, file: UploadFile = File(...), speech: str | None = None):
         project = load_project_or_404(project_id)
+        if speech not in (None, "auto", "zh", "en"):
+            raise HTTPException(422, "语音语言请选择自动、中文或英文")
         filename = Path(file.filename or "upload.mp4").name
         suffix = Path(filename).suffix.lower()
         if suffix not in {".mp4", ".mkv", ".mov"}:
             raise HTTPException(status_code=400, detail="仅支持 MP4、MKV 和 MOV")
         video = new_video("")
+        if speech:
+            video.metadata["speech"] = speech
         target_dir = upload_root / project_id
         target_dir.mkdir(parents=True, exist_ok=True)
         target = target_dir / f"{video.video_id}{suffix}"
@@ -227,6 +231,13 @@ def create_app(instruction_provider=None):
             "experiment": experiment,
         }
 
+    def sync_transcripts(video, records):
+        assign_transcripts_to_shots(video.shots, records)
+        video.metadata.update(subtitle_count=len(records), clip_text_stale=True)
+        if video.metadata.get("shots_path"):
+            from backend.app.services.shot_pipeline import save_shots
+            save_shots(video.shots, video.metadata["shots_path"])
+
     @app.get("/projects/{project_id}/videos/{video_id}/subtitles")
     def list_subtitles(project_id: str, video_id: str):
         _, video = load_video_or_404(project_id, video_id)
@@ -239,7 +250,7 @@ def create_app(instruction_provider=None):
         records = payload.get("records")
         if not isinstance(records, list):
             raise HTTPException(status_code=422, detail="records 必须是数组")
-        issues = validate_subtitles(records)
+        issues = validate_subtitles(records, video.duration_seconds)
         if issues:
             raise HTTPException(status_code=400, detail="；".join(issues))
         store.snapshot(project, reason=f"before_subtitles_import:{video_id}")
@@ -256,7 +267,7 @@ def create_app(instruction_provider=None):
                 )
             )
         video.subtitles = imported
-        assign_transcripts_to_shots(video.shots, records)
+        sync_transcripts(video, records)
         video.metadata["asr_status"] = "imported_external_result"
         store.save(project)
         return {"video_id": video_id, "status": video.metadata["asr_status"], "subtitles": [asdict(item) for item in imported]}
@@ -275,7 +286,10 @@ def create_app(instruction_provider=None):
             from backend.app.services.isolated_asr import run_isolated_asr
 
             try:
-                records = run_isolated_asr(video.source_path, processed_root / project_id / video_id / "asr")
+                language = video.metadata.get("speech", os.getenv("VIDEO_ASSISTANT_ASR_LANGUAGE"))
+                records = run_isolated_asr(video.source_path, processed_root / project_id / video_id / "asr",
+                                           model=os.getenv("VIDEO_ASSISTANT_ASR_MODEL", "tiny"),
+                                           language=None if language == "auto" else language or None)
                 video.subtitles = [
                     Subtitle(
                         subtitle_id=f"sub_{index:04d}",
@@ -286,11 +300,7 @@ def create_app(instruction_provider=None):
                     )
                     for index, record in enumerate(records, start=1)
                 ]
-                assign_transcripts_to_shots(video.shots, records)
-                if video.metadata.get("shots_path"):
-                    from backend.app.services.shot_pipeline import save_shots
-
-                    save_shots(video.shots, video.metadata["shots_path"])
+                sync_transcripts(video, records)
                 video.metadata["asr_status"] = "success_isolated_environment"
                 video.metadata["subtitle_count"] = len(video.subtitles)
                 video.metadata["asr_transcript_path"] = str(processed_root / project_id / video_id / "asr" / "transcript.json")
@@ -325,14 +335,18 @@ def create_app(instruction_provider=None):
                 start=payload.get("start_seconds"),
                 end=payload.get("end_seconds"),
             )
-        except (IndexError, ValueError) as exc:
+            issues = validate_subtitles(records, video.duration_seconds)
+            if issues:
+                raise ValueError("；".join(issues))
+        except (IndexError, ValueError, TypeError) as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         for item, record in zip(video.subtitles, records):
+            item.words = record["words"]
             item.text = record["text"]
             item.start_seconds = float(record["start"])
             item.end_seconds = float(record["end"])
         video.metadata["subtitle_edit_status"] = "saved"
-        assign_transcripts_to_shots(video.shots, records)
+        sync_transcripts(video, records)
         store.save(project)
         return {"video_id": video_id, "subtitles": [asdict(item) for item in video.subtitles]}
 
@@ -346,12 +360,7 @@ def create_app(instruction_provider=None):
         if format.lower() == "ass":
             return PlainTextResponse(records_to_ass(records), media_type="text/x-ass")
         if format.lower() == "srt":
-            lines: list[str] = []
-            from backend.app.services.asr_pipeline import format_srt_time
-
-            for index, record in enumerate(records, start=1):
-                lines.extend([str(index), f"{format_srt_time(record['start'])} --> {format_srt_time(record['end'])}", record["text"], ""])
-            return PlainTextResponse("\n".join(lines), media_type="application/x-subrip")
+            return PlainTextResponse(records_to_srt(records), media_type="application/x-subrip")
         raise HTTPException(status_code=400, detail="字幕格式仅支持 srt 或 ass")
 
     @app.post("/projects/{project_id}/search")

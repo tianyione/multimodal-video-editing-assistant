@@ -1,9 +1,9 @@
-const blank = () => ({instruction: "", segments: [], resolution: "720p", fade: 0, mute: false, target: null});
+const blank = () => ({instruction: "", segments: [], resolution: "720p", fade: 0, mute: false, subtitles: false, target: null});
 
-async function api(path, data) {
+async function api(path, data, method="POST") {
   const options = {};
   if (data !== undefined) {
-    options.method = "POST";
+    options.method = method;
     if (data instanceof FormData) options.body = data;
     else {
       options.headers = {"Content-Type": "application/json"};
@@ -23,7 +23,7 @@ Vue.createApp({
     return {
       projects: [], health: {}, pid: "", active: null, results: null, query: "",
       plan: blank(), instruction: "", output: null, saved: null, preview: false,
-      requestId: "",
+      requestId: "", captionsOpen: false, editing: null, cueQuery: "", speech: "",
       busy: false, error: false, message: "正在打开本地工作台…"
     };
   },
@@ -45,8 +45,14 @@ Vue.createApp({
     },
     filtered() {
       if (!this.results) return this.shots;
-      return this.results.map(r => this.shots.find(s => s.video_id === r.video_id && s.shot_id === r.shot_id)).filter(Boolean);
+      return this.results.flatMap(r => {
+        const s = this.shots.find(s => s.video_id === r.video_id && s.shot_id === r.shot_id);
+        return s ? [{...s,...r.cue}] : [];
+      });
     },
+    source() { return this.video(this.active?.video_id); },
+    cues() { return this.source?.subtitles || []; },
+    matches() { return this.cues.filter(c => c.text.toLowerCase().includes(this.cueQuery.trim().toLowerCase())); },
     parts() { return this.plan.segments; },
     duration() {
       return this.parts.reduce((sum,p) => sum + p.end - p.start, 0) - Math.max(0,this.parts.length-1)*this.plan.fade;
@@ -87,6 +93,9 @@ Vue.createApp({
     },
     openProject(id) {
       this.remember(id);
+      this.captionsOpen = false;
+      this.editing = null;
+      this.cueQuery = "";
       this.requestId = this.requests[0]?.id || "";
       this.plan = blank();
       this.saved = this.output = this.results = null;
@@ -140,7 +149,7 @@ Vue.createApp({
           this.message = "正在上传 "+file.name;
           const data = new FormData();
           data.append("file",file);
-          await api(this.base+"/videos",data);
+          await api(this.base+"/videos"+(this.speech ? "?speech="+this.speech : ""),data);
           await this.refresh();
         }
         await this.processPending();
@@ -158,6 +167,10 @@ Vue.createApp({
     },
     watch(s) {
       this.$refs.player?.pause();
+      if (s.video_id !== this.active?.video_id) {
+        this.editing = null;
+        this.cueQuery = "";
+      }
       this.preview = false;
       this.active = s;
       this.$nextTick(this.locate);
@@ -186,8 +199,44 @@ Vue.createApp({
       this.saved = this.output = null;
       this.message = "时间轴已修改，请保存版本或重新渲染";
     },
+    cuePart(c) {
+      const start = c.start_seconds, end = c.end_seconds;
+      const shot = this.shots.find(s => s.video_id === this.source.video_id && s.start <= start && s.end > start);
+      return {video_id:this.source.video_id,shot_id:shot?.shot_id,start,end,text:c.text};
+    },
+    editCue(c) {
+      const start = Number((this.preview ? 0 : this.$refs.player?.currentTime || 0).toFixed(3));
+      this.editing = c ? {...c} : {start_seconds:start,end_seconds:Math.min(start+2,this.source.duration_seconds),text:""};
+    },
+    saveCue(remove=false) {
+      const edit = this.editing;
+      if (remove && !window.confirm("删除这条原片字幕？已导出的成片不会改变。")) return;
+      this.run(async () => {
+        const records = this.cues.filter(c => c.subtitle_id !== edit.subtitle_id).map(c =>
+          ({start:c.start_seconds,end:c.end_seconds,text:c.text,style:c.style,words:c.words}));
+        if (!remove) {
+          if (![edit.start_seconds, edit.end_seconds].every(Number.isFinite) || !edit.text.trim())
+            throw Error("请填写有效时间和字幕内容");
+          records.push({start:edit.start_seconds,end:edit.end_seconds,text:edit.text.trim(),style:edit.style || "default"});
+        }
+        records.sort((a,b) => a.start-b.start);
+        const endpoint = this.base+"/videos/"+this.source.video_id+"/subtitles";
+        if (edit.subtitle_id && !remove) {
+          await api(endpoint+"/"+edit.subtitle_id, {
+            text:edit.text.trim(),start_seconds:edit.start_seconds,end_seconds:edit.end_seconds
+          },"PUT");
+        } else {
+          await api(endpoint+"/import",{records});
+        }
+        await this.refresh();
+        this.editing = this.results = null;
+        this.cueQuery = "";
+        this.message = "已更新原片字幕和检索文本。已导出版本保持原样，重新渲染后生效。";
+      });
+    },
     add(s) {
-      this.parts.push({video_id:s.video_id,shot_id:s.shot_id,start:s.start,end:s.end,label:"镜头 "+s.number});
+      this.parts.push({video_id:s.video_id,shot_id:s.shot_id,start:s.start,end:s.end,label:s.text?.slice(0,100) || "镜头 "+s.number});
+      if (s.text) this.plan.subtitles = true;
       this.changed();
       this.watch(s);
     },
@@ -201,6 +250,7 @@ Vue.createApp({
       this.changed();
     },
     restore(script) {
+      this.editing = null;
       this.saved = script;
       this.plan = JSON.parse(JSON.stringify(script.metadata.plan));
       this.instruction = this.plan.instruction;

@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from backend.app.services.clip_embedding import build_clip_provider
 from backend.app.services import instruction_planner as planner
 from backend.app.services.artifact_contracts import utc_now
-from backend.app.services.studio_plan import Plan, make_script, parse_instruction, visual_prompt
+from backend.app.services.studio_plan import Plan, make_script, parse_instruction
 from backend.app.services.studio_render import render_timeline
 
 
@@ -45,18 +45,25 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
         return media(exports / project_id / f"{token}.mp4", exports / project_id,
                      f"edit-{token[:8]}.mp4" if download else None)
 
+    @app.get("/projects/{project_id}/exports/{token}/subtitles/{fmt}")
+    def captions(project_id: str, token: str, fmt: str):
+        load_project(project_id)
+        if fmt not in ("srt", "ass") or not re.fullmatch("[0-9a-f]{32}", token):
+            raise HTTPException(404, "字幕不存在")
+        return media(exports / project_id / f"{token}.{fmt}", exports / project_id,
+                     f"edit-{token[:8]}.{fmt}")
+
     def candidates(project, query, provider=None):
-        prompt = visual_prompt(query)
-        result = search(project, {"query": prompt or query, "top_k": 10000}, provider)
-        rows = result["results"]
-        if prompt and result["strategy"].startswith("clip"):
-            rows.sort(key=lambda r: -r["image_score"])
-        if prompt:
-            from backend.app.services.search_pipeline import search_project_lexical
-            direct = search_project_lexical(project, query, 10)["results"]
-            exact = [r for r in direct if r["score"] >= 0.98]
-            seen = {(r["video_id"], r["shot_id"]) for r in exact}
-            rows = exact + [r for r in rows if (r["video_id"], r["shot_id"]) not in seen]
+        rows = search(project, {"query": query, "top_k": 10000}, provider)["results"]
+        videos = {v.video_id: v for v in project.videos}
+        for row in rows:
+            if len(query) < 2 or query.casefold() not in (row["transcript"] or "").casefold():
+                continue
+            for cue in videos[row["video_id"]].subtitles:
+                if (query.casefold() in cue.text.casefold() and
+                        cue.start_seconds < row["end_seconds"] and cue.end_seconds > row["start_seconds"]):
+                    row["cue"] = {"text": cue.text, "start": cue.start_seconds, "end": cue.end_seconds}
+                    break
         return rows
 
     @app.get("/projects/{project_id}/candidates")

@@ -16,7 +16,7 @@ from backend.app.services.index_pipeline import build_clip_indices
 from backend.app.services.search_pipeline import search_project
 
 
-def load_project(manifest_path: Path, index_root: Path, provider) -> Project:
+def load_project(manifest_path: Path, index_root: Path, provider, descriptions=None) -> Project:
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     videos = []
     for item in manifest["samples"]:
@@ -32,7 +32,7 @@ def load_project(manifest_path: Path, index_root: Path, provider) -> Project:
                 row["shot_id"],
                 row["start_seconds"],
                 row["end_seconds"],
-                description=row.get("description"),
+                description=(descriptions or {}).get(f"{item['id']}/{row['shot_id']}", row.get("description")),
                 transcript=row.get("transcript"),
                 representative_frame=str(frame),
                 metadata=row.get("metadata", {}),
@@ -87,9 +87,20 @@ def load_annotations(path: Path, valid_keys: set[str]) -> list[dict]:
     annotations = payload.get("queries")
     if not isinstance(annotations, list) or not annotations:
         raise ValueError("查询标注不能为空")
+    ids = set()
     for item in annotations:
-        unknown = set(item.get("relevant", [])) - valid_keys
-        if not item.get("id") or not item.get("query") or not item.get("relevant") or unknown:
+        if (not isinstance(item, dict) or not isinstance(item.get("id"), str)
+                or not item["id"].strip() or not isinstance(item.get("query"), str)
+                or not item["query"].strip() or not isinstance(item.get("relevant"), list)
+                or not item["relevant"] or not all(isinstance(k, str) for k in item["relevant"])):
+            raise ValueError(f"查询标注无效：{item}")
+        relevant = set(item["relevant"])
+        if item["id"] in ids or len(relevant) != len(item["relevant"]):
+            raise ValueError("查询编号或相关镜头重复")
+        ids.add(item["id"])
+        if payload.get("descriptions") and len(valid_keys - relevant) < 5:
+            raise ValueError("该查询必然命中前五，无法检验排序")
+        if relevant - valid_keys:
             raise ValueError(f"查询标注无效：{item}")
     return annotations
 
@@ -126,8 +137,11 @@ def main() -> int:
     index_root = args.index_root.resolve()
     output_path = args.output.resolve()
     provider = build_clip_provider()
-    project = load_project(manifest_path, index_root, provider)
+    labels = json.loads(annotation_path.read_text(encoding="utf-8"))
+    project = load_project(manifest_path, index_root, provider, labels.get("descriptions"))
     valid_keys = {f"{video.video_id}/{shot.shot_id}" for video in project.videos for shot in video.shots}
+    if "descriptions" in labels and set(labels["descriptions"]) != valid_keys:
+        raise ValueError("代拟描述与镜头集合不一致")
     annotations = load_annotations(annotation_path, valid_keys)
     rows = []
     for annotation in annotations:
@@ -164,6 +178,8 @@ def main() -> int:
             for items in [[row for row in rows if row["split"] == split]]
         },
         "evaluation_role": "engineering_development_sample",
+        "annotation_status": labels.get("annotation_status", "legacy"),
+        "guaranteed_top5": [q["id"] for q in annotations if len(valid_keys - set(q["relevant"])) < 5],
     }
     output = output_path
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -174,4 +190,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

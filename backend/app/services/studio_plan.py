@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.domain.edit_script import EditScript
 from backend.app.services.edit_validation import validate_edit_script
+from backend.app.services.subtitle_pipeline import timeline_subtitles
 
 
 class Segment(BaseModel):
@@ -25,6 +26,7 @@ class Plan(BaseModel):
     resolution: Literal["480p", "720p", "1080p"] = "720p"
     fade: float = Field(default=0, ge=0, le=3)
     mute: bool = False
+    subtitles: bool = False
     target: float | None = Field(default=None, gt=0)
     request_id: str | None = Field(default=None, pattern="^[a-f0-9]{12}$")
 
@@ -54,10 +56,14 @@ def make_script(project, plan: Plan) -> EditScript:
     elif plan.fade:
         raise ValueError("交叉淡化需要至少两个片段")
     duration = round(duration - joins * plan.fade, 4)
+    if plan.subtitles:
+        ops.append({"op": "SUBTITLE", "source": "project", "style": "default"})
     ops.append({"op": "EXPORT", "format": "mp4", "resolution": plan.resolution, "mute": plan.mute})
     script = EditScript("compose", ops, version=len(project.edit_scripts) + 1,
                         target_duration_seconds=plan.target, metadata={
                             "plan": plan.model_dump(), "duration": duration, "parser": "local_rules"})
+    if plan.subtitles:
+        script.metadata["captions"] = timeline_subtitles(project, plan.segments, plan.fade)
     result = validate_edit_script(script, source_duration=max(v.duration_seconds or 0 for v in videos.values()))
     if not result.valid:
         raise ValueError("，".join(f"{issue.path} {issue.message}" for issue in result.issues))
@@ -72,12 +78,14 @@ def make_script(project, plan: Plan) -> EditScript:
 
 # 将常用中文场景词扩展为本地英文 CLIP 的图像提示，未覆盖的词仍用原句搜索。
 SCENES = {
-    "森林|树林|林间": "forest", "瀑布|飞瀑": "waterfall", "沙滩|海边|海滩": "beach",
+    "森林|树林|林间|山林": "forest", "瀑布|飞瀑|飞溅": "waterfall", "沙滩|海边|海滩|海岸": "beach",
     "海面|海洋|大海": "ocean", "日落|夕阳|晚霞|黄昏": "sunset", "日出|朝霞": "sunrise",
     "棕榈|椰树": "palm trees", "高山|山峰|山脉": "mountains", "河流|小溪": "river",
     "湖面|湖泊": "lake", "雪景|雪山": "snow", "天空|云朵": "sky", "草地|草原": "grassland",
     "城市|市区": "city", "夜景|夜晚": "night", "街道|马路": "street", "汽车|车辆": "car",
-    "面试|招聘": "job interview", "会议|开会": "meeting", "办公室": "office",
+    "面试|招聘|求职|应聘|找工作": "job interview", "会议|开会": "meeting", "办公室": "office",
+    "婚礼|婚纱|新娘|新郎": "wedding", "拥抱|相拥": "hugging", "乐器|钢琴": "musical instrument",
+    "跳舞|舞蹈": "dancing", "美食|食物|菜肴": "food", "合影|合照": "group photo",
     "访谈|采访|对话": "people talking", "演讲|口播": "a person speaking",
     "女生|女子|女人|女士": "woman", "男生|男子|男人|男士": "man", "写字|记录": "writing",
     "笔记本|电脑": "computer", "花束|鲜花": "flowers", "猫咪|小猫": "cat", "小狗|狗狗": "dog",
@@ -115,6 +123,14 @@ def parse_instruction(project, instruction, lookup):
     if not ready or len(ready) != len(project.videos):
         raise ValueError("请先完成所有素材的分析")
     text = re.sub(r"\s+", "", text) if not re.search("[a-z]{2}", text) else text
+    caption = re.compile(r"(不要|去掉|关闭|不加|不带|取消|加上|添加|加|烧录|带上|带|保留|配上|配)(?:中文)?字幕")
+    choices = {word not in ("不要", "去掉", "关闭", "不加", "不带", "取消") for word in caption.findall(text)}
+    if len(choices) > 1:
+        raise ValueError("字幕要求冲突，请明确是否烧录字幕")
+    subtitles = True in choices
+    text = caption.sub("", text)
+    if subtitles and not any(v.subtitles for v in ready):
+        raise ValueError("当前素材没有字幕，请先生成或添加字幕")
     if re.search(r"上一版|刚才|上次|如果|要是|别出现|排除|避开|不要(?:出现|人物|人脸)|比.+(?:多|少|长|短)|缩短|延长", text):
         raise ValueError("这条要求包含条件、相对时长或上下文修改，建议使用「请助手代拟」并保留当前时间轴。")
     text = re.sub(r"(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])(?=个|段|秒|条|号|镜头|份)", _numeral, text)
@@ -182,7 +198,11 @@ def parse_instruction(project, instruction, lookup):
                 raise ValueError(f"没有找到“{query}”的候选，请换关键词或使用镜头编号")
             best = rows[0]
             video, shot = next((v, s) for v, s in shots if (v.video_id, s.shot_id) == (best["video_id"], best["shot_id"]))
-            if parts and (parts[-1].video_id, parts[-1].shot_id) == (video.video_id, shot.shot_id):
+            if best.get("cue"):
+                cue = best["cue"]
+                parts.append(Segment(video_id=video.video_id, shot_id=shot.shot_id, label=query,
+                                     start=cue["start"], end=cue["end"]))
+            elif parts and (parts[-1].video_id, parts[-1].shot_id) == (video.video_id, shot.shot_id):
                 parts[-1].label += "、" + query
             else:
                 append(video, shot, query)
@@ -211,6 +231,6 @@ def parse_instruction(project, instruction, lookup):
     if each is not None and not ranges:
         for part in parts:
             _shorten(part, each, bool(sides and sides[0][0] in ("最后", "结尾", "后")))
-    return Plan(instruction=instruction, segments=parts, target=target, fade=fade,
+    return Plan(instruction=instruction, segments=parts, target=target, fade=fade, subtitles=subtitles,
                 resolution=resolution[0] if resolution else "720p",
                 mute=bool(re.search(r"静音|去掉原声|不要声音|关闭声音", text)))

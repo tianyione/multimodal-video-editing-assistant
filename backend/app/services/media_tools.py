@@ -36,10 +36,11 @@ def ffmpeg_environment(ffmpeg: str) -> dict[str, str]:
     return env
 
 
-def run_ffmpeg(args: list[str], *, ffmpeg: str | None = None) -> subprocess.CompletedProcess[str]:
+def run_ffmpeg(args: list[str], *, ffmpeg: str | None = None, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     binary = ffmpeg or find_executable("ffmpeg")
     return subprocess.run(
         [binary, "-hide_banner", *args],
+        cwd=cwd,
         check=True,
         capture_output=True,
         text=True,

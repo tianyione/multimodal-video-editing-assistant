@@ -7,66 +7,84 @@
 from __future__ import annotations
 
 import json
+import math
 import re
+from collections import Counter
 from pathlib import Path
 
-from backend.app.domain.models import Project, Shot, Video
+from backend.app.domain.models import Project, Shot
 from backend.app.services.clip_embedding import EmbeddingProvider
 from backend.app.services.index_pipeline import load_faiss_index
+from backend.app.services.studio_plan import visual_prompt
 from backend.app.services.video_type import retrieval_weights
 
 
 def _tokens(text: str) -> set[str]:
-    text = text.lower().strip()
+    text = re.sub(r"[的了着是和有在上下里一这那个]", " ", text.lower())
     words = set(re.findall(r"[a-z0-9]+|[\u4e00-\u9fff]", text))
     for chunk in re.findall(r"[\u4e00-\u9fff]{2,}", text):
         words.update(chunk[index : index + 2] for index in range(len(chunk) - 1))
     return words
 
 
-def _ordered_chinese_match(query: str, content: str) -> bool:
-    """允许描述在查询词之间插入修饰词，但保持中文主体顺序。"""
-
-    characters = [char for char in query if "\u4e00" <= char <= "\u9fff"]
-    if len(characters) < 4:
-        return False
-    position = -1
-    for char in characters:
-        position = content.find(char, position + 1)
-        if position < 0:
-            return False
-    return True
-
-
-def _score(query: str, shot: Shot, video_type: str | None = None) -> float:
-    content = " ".join(item for item in [shot.description, shot.transcript] if item)
-    if not content:
+def _score(query: str, shot: Shot, weights=None) -> float:
+    """以连续词组为主。允许短修饰语，但不能横跨字幕和画面描述。"""
+    query = query.lower().strip()
+    tokens = _tokens(query)
+    if not tokens:
         return 0.0
-    query_lower = query.lower().strip()
-    content_lower = content.lower()
-    exact = 1.0 if query_lower and query_lower in content_lower else 0.0
-    strong_phrase = bool(exact or _ordered_chinese_match(query_lower, content_lower))
-    low_information_description = "具体主体和动作需要视觉模型复核" in (shot.description or "")
-    query_tokens = _tokens(query)
-    content_tokens = _tokens(content)
-    overlap = len(query_tokens & content_tokens) / max(1, len(query_tokens))
-    if video_type == "scenery":
-        # 开发期没有 CLIP 时，风景类优先使用画面描述。
-        description_overlap = 0.0 if low_information_description else len(query_tokens & _tokens(shot.description or "")) / max(1, len(query_tokens))
-        score = 0.65 * description_overlap + 0.25 * overlap + 0.10 * exact
-    else:
-        # 口播和访谈优先使用转写文本，文本为空时退回画面描述。
-        transcript_tokens = _tokens(shot.transcript or "")
-        description_tokens = _tokens(shot.description or "")
-        primary_overlap = len(query_tokens & transcript_tokens) / max(1, len(query_tokens))
-        if not transcript_tokens:
-            primary_overlap = len(query_tokens & description_tokens) / max(1, len(query_tokens))
-        score = 0.65 * primary_overlap + 0.25 * overlap + 0.10 * exact
-    # 人工复核描述中的完整多字短语是高置信度证据。提高其下限，避免
-    # 无关镜头的 CLIP 偶然高分压过明确的文本命中。单字查询不触发该规则。
-    if strong_phrase and len(query_lower) >= 2:
-        score = max(score, 0.98)
-    return round(min(1.0, score), 6)
+    weights = weights or {token: 1 for token in tokens}
+    total = sum(weights.values())
+    best = 0.0
+    for field in (shot.transcript, shot.description):
+        if not field or "具体主体和动作需要视觉模型复核" in field:
+            continue
+        content = field.lower()
+        if len(query) >= 2 and query in content:
+            return 1.0
+        if 4 <= len(query) <= 12 and re.fullmatch("[一-鿿]+", query):
+            if any(query[:i] in content and re.search(query[:i] + "[一-鿿]{1,3}" + query[i:], content)
+                   for i in range(2, len(query)-1)):
+                best = 0.98
+        matches = _tokens(content) & tokens
+        best = max(best, 0.94 * sum(weights[t] for t in matches) / total)
+    return round(best, 6)
+
+
+def _query_weights(query, shots):
+    tokens = _tokens(query)
+    df = Counter()
+    for shot in shots:
+        df.update(tokens & _tokens(f"{shot.description or ''} {shot.transcript or ''}"))
+    return {t: (4 if t.isascii() else 2 if len(t) > 1 else 1) *
+            (1 + math.log((1 + len(shots))/(1 + df[t]))) if df[t] else 0.25
+            for t in tokens}
+
+
+def _rank(rows, has_prompt):
+    # 图文、文文余弦值的基线不同。各自按本次候选范围缩放，近常数列回到中性值。
+    def calibrate(field):
+        values = [r[field] for r in rows if r[field] is not None]
+        lo, hi = (min(values), max(values)) if values else (0, 0)
+        return lambda v: 0.5 if v is None else 0.5 + (v - (hi + lo) / 2) / max(hi - lo, 0.025)
+
+    image = calibrate("image_score")
+    text = calibrate("text_score")
+    for row in rows:
+        weights = row["weights"]
+        visual = image(row["image_score"])
+        semantic = weights["image"] * visual + weights["text"] * text(row["text_score"])
+        if has_prompt:
+            semantic = 0.65 * visual + 0.35 * semantic
+        lexical = row["lexical_score"]
+        row["semantic_score"] = round(semantic, 6)
+        # 短语命中后仍保留语义分以拆开并列名次。
+        score = (0.85 * lexical + 0.15 * semantic if lexical >= 0.98
+                 else 0.72 * lexical + 0.28 * semantic)
+        # 两路向量均近似完全匹配时，保留绝对相似度下限，避免候选集缩放抹掉证据。
+        agreement = min(row["image_score"] or 0, row["text_score"] or 0) if lexical else 0
+        row["score"] = round(min(1, max(score, agreement)), 6)
+    rows.sort(key=lambda r: (-r["score"], r["video_id"], r["shot_id"]))
 
 
 def search_project(
@@ -92,8 +110,12 @@ def search_project_clip(
 ) -> dict:
     """使用已经落盘的 CLIP 图像/文本索引执行融合检索。"""
 
-    query_vectors = embedding_provider.encode_texts([query])
-    if query_vectors.shape[0] != 1:
+    prompt = visual_prompt(query)
+    vectors = embedding_provider.encode_texts([query, prompt] if prompt else [query])
+    query_vectors = vectors[:1]
+    image_vectors = vectors[-1:]
+    weights_by_token = _query_weights(query, [s for v in project.videos for s in v.shots])
+    if vectors.shape[0] != (2 if prompt else 1):
         raise ValueError("CLIP 查询向量数量不正确")
     rows = []
     for video in project.videos:
@@ -111,9 +133,9 @@ def search_project_clip(
             text_index = load_faiss_index(_read_path(text_index_path))
         except (OSError, ValueError, json.JSONDecodeError):
             continue
-        if image_index.ntotal != text_index.ntotal:
+        if not image_index.ntotal or image_index.ntotal != text_index.ntotal:
             continue
-        image_scores, image_rows = image_index.search(query_vectors.astype("float32"), image_index.ntotal)
+        image_scores, image_rows = image_index.search(image_vectors.astype("float32"), image_index.ntotal)
         text_scores, text_rows = text_index.search(query_vectors.astype("float32"), text_index.ntotal)
         image_by_row = {
             int(row): float(score)
@@ -135,28 +157,18 @@ def search_project_clip(
                 continue
             image_score = image_by_row.get(row, 0.0)
             text_score = text_by_row.get(row, 0.0)
-            clip_score = weights["text"] * text_score + weights["image"] * image_score
-            lexical_score = _score(query, shot, current_type)
-            # 中文查询在当前本地 CLIP 权重下可能出现语义分数偏置。
-            # 有明确字幕或画面描述命中时，用可解释的文本相关性做轻量重排。
-            if lexical_score >= 0.98:
-                fused_score = 1.0
-            elif lexical_score >= 0.7:
-                fused_score = 0.80 * lexical_score + 0.20 * clip_score
-            elif lexical_score > 0:
-                # 部分词法证据只作为正向增益，避免低词法分数把已有的
-                # CLIP 语义分数压低，导致改写查询的相关镜头后移。
-                fused_score = min(1.0, clip_score + 0.25 * lexical_score)
-            else:
-                fused_score = clip_score
+            if video.metadata.get("clip_text_stale"):
+                text_score = None
+            clip_score = (weights["text"] * text_score + weights["image"] * image_score
+                          if text_score is not None else image_score)
+            lexical_score = _score(query, shot, weights_by_token)
             rows.append(
                 {
                     "video_id": video.video_id,
                     "shot_id": shot.shot_id,
-                    "score": round(float(fused_score), 6),
                     "clip_score": round(float(clip_score), 6),
                     "lexical_score": round(float(lexical_score), 6),
-                    "text_score": round(text_score, 6),
+                    "text_score": round(text_score, 6) if text_score is not None else None,
                     "image_score": round(image_score, 6),
                     "start_seconds": shot.start_seconds,
                     "end_seconds": shot.end_seconds,
@@ -168,7 +180,25 @@ def search_project_clip(
                     "strategy": "clip_fused_lexical_rerank",
                 }
             )
-    rows.sort(key=lambda item: (-item["score"], item["video_id"], item["shot_id"]))
+    # 缺失索引的素材仍可凭字幕或描述命中。
+    indexed = {(r["video_id"], r["shot_id"]) for r in rows}
+    if rows:
+        for video in project.videos:
+            category = video.metadata.get("video_type", "oral")
+            if video_type and category != video_type:
+                continue
+            for shot in video.shots:
+                if (video.video_id, shot.shot_id) in indexed:
+                    continue
+                score = _score(query, shot, weights_by_token)
+                if score:
+                    rows.append(dict(video_id=video.video_id, shot_id=shot.shot_id,
+                                     start_seconds=shot.start_seconds, end_seconds=shot.end_seconds,
+                                     description=shot.description, transcript=shot.transcript,
+                                     representative_frame=shot.representative_frame, video_type=category,
+                                     weights=retrieval_weights(category), strategy="lexical_fallback",
+                                     lexical_score=score, text_score=None, image_score=None, clip_score=None))
+    _rank(rows, bool(prompt))
     return {
         "query": query,
         "strategy": "clip_fused_lexical_rerank",
@@ -183,12 +213,12 @@ def search_project_clip(
 
 def search_project_lexical(project: Project, query: str, top_k: int = 5, video_type: str | None = None) -> dict:
     rows = []
+    weights_by_token = _query_weights(query, [s for v in project.videos for s in v.shots])
     for video in project.videos:
         if video_type and video.metadata.get("video_type") != video_type:
             continue
         for shot in video.shots:
-            current_type = video.metadata.get("video_type")
-            score = _score(query, shot, current_type)
+            score = _score(query, shot, weights_by_token)
             if score <= 0:
                 continue
             rows.append(
@@ -219,4 +249,3 @@ def search_project_lexical(project: Project, query: str, top_k: int = 5, video_t
 def _read_path(value: str | Path) -> Path:
     path = Path(value)
     return path if path.is_absolute() else Path.cwd() / path
-

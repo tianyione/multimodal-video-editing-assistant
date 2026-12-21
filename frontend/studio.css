@@ -54,6 +54,16 @@ article {display:flex;align-items:center;margin-bottom:7px;border:1px solid tran
 img {width:clamp(62px,6vw,108px);aspect-ratio:16/10;object-fit:cover;border-radius:5px}
 .plus {padding:4px 7px;font-size:17px}
 .monitor {display:flex;flex-direction:column;gap:12px}
+.library-tabs {margin-top:12px;flex-wrap:wrap}
+.library-tabs select {padding:5px;font-size:12px}
+.cue {border-bottom:1px solid #353b46;padding:6px 0;gap:4px}
+.cue button {padding:5px;flex-shrink:0}
+.cue .cue-text {flex:1;text-align:left;background:transparent;border:0;overflow-wrap:anywhere}
+.cue-text small {display:block;margin-bottom:4px;font-variant-numeric:tabular-nums}
+.cue-editor {position:sticky;top:0;background:#242932;border-radius:8px;padding:10px;z-index:1}
+.cue-editor textarea {width:100%;height:74px;margin:8px 0}
+.downloads a {font-size:13px}
+.monitor>.row,.downloads {flex-wrap:wrap}
 .tabs {gap:3px}
 .tabs button,.chips button {background:none;border-color:transparent;color:var(--dim)}
 .tabs .on {background:#343941;color:white}

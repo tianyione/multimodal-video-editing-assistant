@@ -5,6 +5,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from backend.app.services.media_tools import probe_media, run_ffmpeg
+from backend.app.services.subtitle_pipeline import records_to_ass, records_to_srt
 
 
 def compile_timeline(project, script, output: Path):
@@ -24,7 +25,7 @@ def compile_timeline(project, script, output: Path):
         seconds = trim["end_seconds"] - start
         # 逐输入精确 seek 并重编码，避免完整解码长视频的前缀。
         args += ["-accurate_seek", "-ss", str(start), "-t", str(seconds),
-                 "-threads", "2", "-i", video.source_path]
+                 "-threads", "2", "-i", str(Path(video.source_path).resolve())]
         graph.append(
             f"[{i}:v:0]setpts=PTS-STARTPTS,fps=25,scale={width}:{height}:force_original_aspect_ratio=decrease,"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,"
@@ -48,6 +49,9 @@ def compile_timeline(project, script, output: Path):
             vout, aout = f"[cv{i}]", f"[ca{i}]"
             elapsed -= fade
         elapsed += seconds
+    if script.metadata.get("captions"):
+        graph.append(f"{vout}ass={output.stem.split('.')[0]}.ass[captioned]")
+        vout = "[captioned]"
     args += ["-filter_complex", ";".join(graph), "-map", vout]
     if audio:
         args += ["-map", aout, "-c:a", "aac", "-b:a", "160k"]
@@ -58,13 +62,17 @@ def compile_timeline(project, script, output: Path):
 
 
 def render_timeline(project, script, root):
-    directory = root / project.project_id
+    directory = (root / project.project_id).resolve()
     directory.mkdir(parents=True, exist_ok=True)
     token = uuid4().hex
     partial = directory / f"{token}.partial.mp4"
     output = directory / f"{token}.mp4"
+    captions = script.metadata.get("captions", [])
     try:
-        run_ffmpeg(compile_timeline(project, script, partial))
+        if captions:
+            output.with_suffix(".ass").write_text(records_to_ass(captions), encoding="utf-8")
+            output.with_suffix(".srt").write_text(records_to_srt(captions), encoding="utf-8")
+        run_ffmpeg(compile_timeline(project, script, partial), cwd=directory)
         info = probe_media(partial)
         duration = float(info["format"]["duration"])
         if not any(s["codec_type"] == "video" for s in info["streams"]):
@@ -76,5 +84,8 @@ def render_timeline(project, script, root):
         raise RuntimeError("渲染失败，" + (exc.stderr or "")[-450:]) from exc
     finally:
         partial.unlink(missing_ok=True)
+        if not output.exists():
+            for suffix in (".ass", ".srt"):
+                output.with_suffix(suffix).unlink(missing_ok=True)
     return {"id": token, "duration": duration, "bytes": output.stat().st_size,
-            "audio": any(s["codec_type"] == "audio" for s in info["streams"])}
+            "subtitle_count": len(captions), "audio": any(s["codec_type"] == "audio" for s in info["streams"])}

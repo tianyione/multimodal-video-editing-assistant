@@ -155,7 +155,9 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
     asr_error = None
     asr_records: list[dict] = []
     asr_model = os.getenv("VIDEO_ASSISTANT_ASR_MODEL", "tiny")
-    asr_language = os.getenv("VIDEO_ASSISTANT_ASR_LANGUAGE") or None
+    asr_language = video.metadata.get("speech", os.getenv("VIDEO_ASSISTANT_ASR_LANGUAGE")) or None
+    if asr_language == "auto":
+        asr_language = None
     asr_stage_started = time.perf_counter()
     if has_audio:
         if os.getenv("VIDEO_ASSISTANT_RUN_ISOLATED_ASR", "0") == "1":
@@ -229,6 +231,7 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
             )
             for row, shot in enumerate(frame_shots):
                 shot.metadata["clip_index_row"] = row
+            video.metadata.pop("clip_text_stale", None)
             clip_status = "success"
             stages.append(
                 {
@@ -295,6 +298,8 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
             "has_audio": has_audio,
             "asr_status": asr_status,
             "asr_error": asr_error,
+            "asr_language": asr_language,
+            "asr_model": Path(asr_model).name if has_audio else None,
             "subtitle_count": len(video.subtitles),
             "visual_provider": describer.provider,
             "visual_status": "local_fallback",

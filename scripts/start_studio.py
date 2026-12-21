@@ -17,6 +17,9 @@ if __name__ == "__main__":
     os.environ.setdefault("VIDEO_ASSISTANT_CLIP_OFFLINE", "1")
     os.environ.setdefault("VIDEO_ASSISTANT_CLIP_DEVICE", "cpu")
     os.environ.setdefault("VIDEO_ASSISTANT_RUN_ISOLATED_ASR", "1")
+    asr = root / "models" / "faster-whisper-small"
+    if all((asr / f).is_file() for f in ("model.bin", "config.json", "tokenizer.json", "vocabulary.txt")):
+        os.environ.setdefault("VIDEO_ASSISTANT_ASR_MODEL", str(asr))
     os.environ.setdefault("HF_HUB_OFFLINE", "1")
     os.environ.setdefault("OMP_NUM_THREADS", "4")
     uvicorn.run("backend.app.main:app", host="127.0.0.1", port=int(os.getenv("VIDEO_ASSISTANT_PORT", "8000")))

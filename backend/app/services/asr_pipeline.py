@@ -20,13 +20,14 @@ def transcribe_to_srt(audio_or_video: str | Path, model_name: str = "tiny", lang
     from backend.app.services.subtitle_pipeline import split_word_timestamps
     from faster_whisper import WhisperModel
 
-    model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=1, num_workers=1)
+    model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=4, num_workers=1)
     segments, info = model.transcribe(
         str(audio_or_video),
         language=language,
         vad_filter=True,
         word_timestamps=True,
-        beam_size=1,
+        initial_prompt="以下是简体中文的语音转写，使用中文标点。" if language == "zh" else None,
+        beam_size=3 if language == "zh" else 1,
     )
     raw_words: list[dict] = []
     fallback_segments: list[dict] = []
