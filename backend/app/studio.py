@@ -10,7 +10,8 @@ from pydantic import ValidationError
 from backend.app.services.clip_embedding import build_clip_provider
 from backend.app.services import instruction_planner as planner
 from backend.app.services.artifact_contracts import utc_now
-from backend.app.services.studio_plan import Plan, make_script, parse_instruction
+from backend.app.services.content_selection import add_dialogue, confident
+from backend.app.services.studio_plan import SCENES, Plan, make_script, parse_instruction
 from backend.app.services.studio_render import render_timeline
 
 
@@ -55,15 +56,9 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
 
     def candidates(project, query, provider=None):
         rows = search(project, {"query": query, "top_k": 10000}, provider)["results"]
-        videos = {v.video_id: v for v in project.videos}
+        add_dialogue(rows, project.videos, query)
         for row in rows:
-            if len(query) < 2 or query.casefold() not in (row["transcript"] or "").casefold():
-                continue
-            for cue in videos[row["video_id"]].subtitles:
-                if (query.casefold() in cue.text.casefold() and
-                        cue.start_seconds < row["end_seconds"] and cue.end_seconds > row["start_seconds"]):
-                    row["cue"] = {"text": cue.text, "start": cue.start_seconds, "end": cue.end_seconds}
-                    break
+            row["auto_select"] = confident(row, query, SCENES)
         return rows
 
     @app.get("/projects/{project_id}/candidates")
@@ -71,7 +66,11 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
         if not q.strip():
             raise HTTPException(422, "请输入检索内容")
         with lock:
-            return candidates(load_project(project_id), q.strip())[:10]
+            rows = candidates(load_project(project_id), q.strip())
+            if rows and rows[0].get("cue"):
+                return [row for row in rows if row.get("cue")][:10]
+            # 弱匹配仅供人工浏览，保留原有多模态排序，不能据此自动选段。
+            return rows[:10]
 
     def request_or_404(project, request_id):
         record = project.planning_requests.get(request_id)
@@ -143,6 +142,7 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
             with lock:
                 provider = build_clip_provider()
                 plan = parse_instruction(project, body.instruction, lambda q: candidates(project, q, provider))
+            del provider
             script = make_script(project, plan)
             if instruction_provider is not None:
                 script.metadata["fallback"] = "模型调用或校验失败，已切换到本地规则"

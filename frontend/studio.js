@@ -47,7 +47,8 @@ Vue.createApp({
       if (!this.results) return this.shots;
       return this.results.flatMap(r => {
         const s = this.shots.find(s => s.video_id === r.video_id && s.shot_id === r.shot_id);
-        return s ? [{...s,...r.cue}] : [];
+        if (!s) return [];
+        return r.ranges ? r.ranges.map(c => ({...s,...c})) : [{...s,...r.cue,review:!r.auto_select}];
       });
     },
     source() { return this.video(this.active?.video_id); },
@@ -194,7 +195,9 @@ Vue.createApp({
       this.run(async () => {
         this.message = "正在检索镜头…";
         this.results = await api(this.base+"/candidates?q="+encodeURIComponent(this.query));
-        this.message = this.results.length ? "点击候选画面查看原片，点击 ＋ 加入时间轴" : "没有匹配的镜头，请更换关键词";
+        this.message = this.results.some(r => r.auto_select)
+          ? "点击候选画面查看原片，点击 ＋ 加入时间轴"
+          : "未找到可信匹配。相似镜头仅供人工查看，请换用原片对白或场景关键词";
       });
     },
     changed() {
@@ -331,7 +334,7 @@ Vue.createApp({
       this.run(async () => {
         this.message = "正在解析要求，检索候选镜头并校验时间…";
         this.restore(await api(this.base+"/plan",this.instructionBody()));
-        this.message = this.saved.metadata.fallback || "方案已生成，请核对候选画面、顺序和时长，确认后点击「渲染并预览」";
+        this.message = this.saved.metadata.fallback || this.saved.metadata.warning || "方案已生成，请核对候选画面、顺序和时长，确认后点击「渲染并预览」";
       });
     },
     submit(render) {

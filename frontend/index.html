@@ -82,13 +82,13 @@
           <b>＋</b> 选择或拖入视频 <small>MP4 · MOV · MKV，可多选</small>
         </button>
         <template v-if="results">
-          <div class="row"><small>{{results.length}} 个候选镜头</small><button @click="results=null;query=''">返回素材</button></div>
+          <div class="row"><small>{{filtered.length}} 个候选片段</small><button @click="results=null;query=''">返回素材</button></div>
         </template>
         <div v-for="v in videos" v-else-if="!shots.length || pending.length" class="filename">{{name(v)}} · {{v.status==='success'?'完成':'待分析'}}</div>
-        <article v-for="s in filtered" :key="s.video_id+s.shot_id" :class="{selected:active?.video_id===s.video_id && active?.shot_id===s.shot_id}">
+        <article v-for="s in filtered" :key="s.video_id+s.shot_id+':'+s.start" :class="{selected:active?.video_id===s.video_id && active?.shot_id===s.shot_id}">
           <button class="thumb" @click="watch(s)" :title="name(video(s.video_id))">
             <img loading="lazy" :src="frame(s)" alt="">
-            <span>{{s.text || '镜头 '+s.number}}<small>{{name(video(s.video_id))}}</small><small>{{time(s.start)}} – {{time(s.end)}}</small></span>
+            <span>{{s.review ? '待核对 · ' : ''}}{{s.text || '镜头 '+s.number}}<small>{{name(video(s.video_id))}}</small><small>{{time(s.start)}} – {{time(s.end)}}</small></span>
           </button>
           <button class="plus" @click="add(s)" :disabled="busy" title="添加到时间轴">＋</button>
         </article>

@@ -194,7 +194,7 @@ def build_preflight_report(
         issues.append({"code": "missing_representative_frames", "message": "没有找到代表帧"})
     if index is None or not index.exists():
         warnings.append({"code": "missing_vector_index", "message": "向量索引不存在，检索只能使用降级策略"})
-    if audio_present and asr_status not in {"success_isolated_environment", "imported_external_result"}:
+    if audio_present and asr_status not in {"success_isolated_environment", "imported_external_result", "edited"}:
         warnings.append({"code": "asr_pending", "message": f"有音频但 ASR 状态为 {asr_status}"})
     if visual_provider == "local_rule_fallback":
         warnings.append({"code": "visual_fallback", "message": "当前视觉描述为规则降级结果，不能作为正式模型评测"})

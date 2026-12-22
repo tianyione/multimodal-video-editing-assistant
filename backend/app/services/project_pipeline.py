@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import time
@@ -27,13 +28,15 @@ from backend.app.services.artifact_contracts import (
 from backend.app.services.clip_embedding import EmbeddingUnavailableError, build_clip_provider
 from backend.app.services.index_pipeline import build_clip_indices, build_faiss_index
 from backend.app.services.isolated_asr import run_isolated_asr
-from backend.app.services.media_tools import probe_media
+from backend.app.services.media_tools import find_executable, probe_media
+from backend.app.services.stage_cache import StageCache, asr_version, file_version
 from backend.app.services.shot_pipeline import (
     build_shots,
     detect_pyscenedetect,
     detect_transnet,
     extract_representative_frames,
     merge_boundaries,
+    refine_boundaries,
     normalize_video,
     save_shots,
 )
@@ -82,6 +85,7 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
         raise FileNotFoundError(source)
     run_id = new_run_id()
     source_hash = sha256_file(source)
+    same_source = video.metadata.get("source_sha256", source_hash) == source_hash
     target_dir = Path(output_root) / project.project_id / video.video_id
     if (target_dir / "normalized.mp4").exists():
         target_dir = target_dir / run_id
@@ -95,10 +99,18 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
             "run_started_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         }
     )
+    if not same_source:
+        video.subtitles = []
+        video.metadata.pop("subtitle_edit_status", None)
     stages: list[dict] = []
     stage_started = time.perf_counter()
     normalized = target_dir / "normalized.mp4"
-    normalize_video(source, normalized)
+    cache = StageCache(output_root, target_dir, source_hash)
+    normalization = ["h264-veryfast-yuv420p-aac16k-v1", file_version(find_executable("ffmpeg"))]
+    if not cache.restore("normalize", normalization, ["normalized.mp4"]):
+        normalize_video(source, normalized)
+        cache.remember("normalize", normalization, ["normalized.mp4"])
+    media_hash = sha256_file(normalized)
     stages.append({"name": "normalize", "status": "success", "elapsed_seconds": round(time.perf_counter() - stage_started, 3)})
     metadata = probe_media(normalized)
     stream = next(item for item in metadata.get("streams", []) if item.get("codec_type") == "video")
@@ -107,9 +119,23 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
     duration = float(metadata.get("format", {}).get("duration", 0))
     total_frames = max(1, int(round(duration * fps)))
     stage_started = time.perf_counter()
-    transnet = detect_transnet(normalized)
-    pyscene = detect_pyscenedetect(normalized)
-    boundaries = merge_boundaries(transnet, pyscene)
+    detection_key = [media_hash, installed_version("transnetv2-pytorch"), installed_version("scenedetect"),
+                     sha256_file(Path(__file__).with_name("shot_pipeline.py"))]
+    detection_path = target_dir / "shot_detection.json"
+    if cache.restore("shot_detection", detection_key, [detection_path.name]):
+        detection = json.loads(detection_path.read_text(encoding="utf8"))
+        transnet, pyscene = detection["transnet"], detection["pyscenedetect"]
+        raw, boundaries = detection["merged"], detection["refined"]
+    else:
+        transnet = detect_transnet(normalized)
+        pyscene = detect_pyscenedetect(normalized)
+        raw = merge_boundaries(transnet, pyscene)
+        boundaries, decisions = refine_boundaries(normalized, raw, total_frames, fps)
+        write_json(detection_path, {
+            "transnet": transnet, "pyscenedetect": pyscene, "fps": fps,
+            "merged": raw, "refined": boundaries, "decisions": decisions,
+        })
+        cache.remember("shot_detection", detection_key, [detection_path.name])
     shots = build_shots(boundaries, total_frames, fps)
     if shots:
         shots[-1].end_seconds = duration
@@ -120,11 +146,23 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
             "elapsed_seconds": round(time.perf_counter() - stage_started, 3),
             "transnet_count": len(transnet),
             "pyscenedetect_count": len(pyscene),
-            "merged_boundary_count": len(boundaries),
+            "merged_boundary_count": len(raw),
+            "refined_boundary_count": len(boundaries),
         }
     )
     stage_started = time.perf_counter()
-    extract_representative_frames(normalized, shots, target_dir / "frames")
+    frame_key = [detection_key, boundaries]
+    frame_names = ["frame_stats.json"] + [f"frames/{s.shot_id}.jpg" for s in shots]
+    if cache.restore("representative_frames", frame_key, frame_names):
+        stats = json.loads((target_dir / "frame_stats.json").read_text(encoding="utf8"))
+        for shot in shots:
+            shot.representative_frame = str(target_dir / "frames" / f"{shot.shot_id}.jpg")
+            shot.metadata.update(stats[shot.shot_id])
+    else:
+        extract_representative_frames(normalized, shots, target_dir / "frames")
+        if all(s.representative_frame for s in shots):
+            write_json(target_dir / "frame_stats.json", {s.shot_id: s.metadata for s in shots})
+            cache.remember("representative_frames", frame_key, frame_names)
     stages.append(
         {
             "name": "representative_frames",
@@ -159,15 +197,24 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
     if asr_language == "auto":
         asr_language = None
     asr_stage_started = time.perf_counter()
-    if has_audio:
+    # 重试分析时优先保留当前项目的校订文本，不将它发布到共享的原始转写缓存。
+    if same_source and (video.metadata.get("subtitle_edit_status") == "saved"
+            or video.metadata.get("asr_status") == "imported_external_result"):
+        asr_status = ("imported_external_result" if video.metadata.get("asr_status") == "imported_external_result"
+                      else "edited")
+        asr_records = [dict(start=s.start_seconds, end=s.end_seconds, text=s.text) for s in video.subtitles]
+        assign_transcripts_to_shots(shots, asr_records)
+    elif has_audio:
         if os.getenv("VIDEO_ASSISTANT_RUN_ISOLATED_ASR", "0") == "1":
             try:
-                asr_records = run_isolated_asr(
-                    normalized,
-                    target_dir / "asr",
-                    model=asr_model,
-                    language=asr_language,
-                )
+                asr_key = [media_hash, asr_version(asr_model, asr_language)]
+                asr_files = ["asr/transcript.json", "asr/subtitle.srt"]
+                if cache.restore("asr_subtitles", asr_key, asr_files):
+                    asr_records = json.loads((target_dir / asr_files[0]).read_text(encoding="utf8"))
+                else:
+                    asr_records = run_isolated_asr(normalized, target_dir / "asr",
+                                                   model=asr_model, language=asr_language)
+                    cache.remember("asr_subtitles", asr_key, asr_files)
                 video.subtitles = [
                     Subtitle(
                         subtitle_id=f"sub_{index:04d}",
@@ -222,13 +269,18 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
         stage_started = time.perf_counter()
         try:
             clip_provider = build_clip_provider()
-            clip_result = build_clip_indices(
-                frame_paths,
-                [" ".join(item for item in [shot.description, shot.transcript] if item) for shot in frame_shots],
-                target_dir,
-                clip_provider,
-                record_ids=[shot.shot_id for shot in frame_shots],
-            )
+            texts = [" ".join(item for item in [s.description, s.transcript] if item) for s in frame_shots]
+            ids = [s.shot_id for s in frame_shots]
+            clip_key = [clip_provider.metadata, file_version(clip_provider.metadata.get("checkpoint_path") or ""),
+                        ids, texts, [sha256_file(path) for path in frame_paths]]
+            clip_files = ["clip_image.faiss", "clip_text.faiss", "clip_index_metadata.json"]
+            if cache.restore("clip_embedding", clip_key, clip_files):
+                image, text, info = (target_dir / name for name in clip_files)
+                clip_result = dict(image_index_path=str(image), text_index_path=str(text), metadata_path=str(info),
+                                   metadata=json.loads(info.read_text(encoding="utf8")))
+            else:
+                clip_result = build_clip_indices(frame_paths, texts, target_dir, clip_provider, record_ids=ids)
+                cache.remember("clip_embedding", clip_key, clip_files)
             for row, shot in enumerate(frame_shots):
                 shot.metadata["clip_index_row"] = row
             video.metadata.pop("clip_text_stale", None)
@@ -238,7 +290,7 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
                     "name": "clip_embedding",
                     "status": "success",
                     "elapsed_seconds": round(time.perf_counter() - stage_started, 3),
-                    "provider": clip_provider.metadata,
+                    "provider": clip_result["metadata"]["provider"],
                     "frame_count": len(frame_paths),
                 }
             )
@@ -267,8 +319,10 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
         stage="perception",
         parameters={
             "representative_frames_per_shot": 3,
+            "refinement": "short-v1",
             "detectors": ["transnetv2", "pyscenedetect"],
             "asr_model": asr_model if has_audio else None,
+            "asr_language": asr_language if has_audio else None,
             "asr_enabled": os.getenv("VIDEO_ASSISTANT_RUN_ISOLATED_ASR", "0") == "1",
         },
         model_version=(
@@ -288,9 +342,11 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
     elapsed_seconds = round(time.perf_counter() - started, 3)
     video.metadata.update(
         {
+            "cache_hits": cache.hits,
             "source_path": str(source),
             "normalized_path": str(normalized),
             "shots_path": str(shots_path),
+            "shot_detection_path": str(detection_path),
             "index_path": str(index_path) if index_path else None,
             "clip_image_index_path": clip_result["image_index_path"] if clip_result else None,
             "clip_text_index_path": clip_result["text_index_path"] if clip_result else None,
@@ -312,6 +368,7 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
     )
     artifacts = [
         artifact_info(normalized, kind="normalized_video"),
+        artifact_info(detection_path, kind="shot_detection"),
         artifact_info(shots_path, kind="shots_json"),
         artifact_info(target_dir / "frames", kind="representative_frames"),
     ]
@@ -324,6 +381,8 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
                 artifacts.append(artifact_info(path, kind=kind))
     if index_path:
         artifacts.append(artifact_info(index_path, kind="vector_index"))
+    for stage in stages:
+        stage["cache_hit"] = stage["name"] in cache.hits
     manifest = build_manifest(
         project_id=project.project_id,
         video_id=video.video_id,
@@ -356,6 +415,7 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
         observed={
             "duration_seconds": duration,
             "elapsed_seconds": elapsed_seconds,
+            "cache_hits": cache.hits,
             "shot_count": len(shots),
             "transnet_count": len(transnet),
             "pyscenedetect_count": len(pyscene),
@@ -430,4 +490,5 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
         "preflight_report": str(preflight_path),
         "preflight_valid": preflight["valid"],
         "elapsed_seconds": video.metadata["elapsed_seconds"],
+        "cache_hits": cache.hits,
     }

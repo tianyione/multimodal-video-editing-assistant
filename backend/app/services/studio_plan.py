@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.domain.edit_script import EditScript
+from backend.app.services.content_selection import duplicate_visual, fingerprint
 from backend.app.services.edit_validation import validate_edit_script
 from backend.app.services.pause_edit import collapse_time, find_pauses, select_cuts
 from backend.app.services.subtitle_pipeline import timeline_subtitles
@@ -101,6 +102,13 @@ def make_script(project, plan: Plan) -> EditScript:
     result = validate_edit_script(script, source_duration=max(v.duration_seconds or 0 for v in videos.values()))
     if not result.valid:
         raise ValueError("，".join(f"{issue.path} {issue.message}" for issue in result.issues))
+    for part in plan.segments:
+        video = videos[part.video_id]
+        if (video.subtitles and part.end >= video.duration_seconds - 0.04
+                and video.subtitles[-1].end_seconds > part.start
+                and video.subtitles[-1].text.endswith(("…", "，", ","))):
+            script.metadata["warning"] = "已选至原片末尾，最后一句可能未说完，请回听或补充后续素材。"
+            break
     if plan.request_id:
         record = project.planning_requests.get(plan.request_id)
         if not record or record.get("status") != "ready" or record["instruction"] != plan.instruction:
@@ -149,6 +157,95 @@ def _shorten(part, seconds, tail=False):
         part.end = round(part.start + seconds, 4)
 
 
+def _allocate(parts, budget, protected, fade):
+    # 对白固定，短素材用尽后把剩余时长分给其他镜头。
+    free = []
+    for part in parts:
+        if id(part) in protected:
+            budget -= part.end - part.start
+        else:
+            free.append(part)
+    if (free and budget < -0.001) or (not free and abs(budget) > 0.5):
+        raise ValueError("目标时长与完整对白冲突，请调整时长或手动选择裁剪区间")
+    if free and budget > sum(p.end - p.start for p in free) + 0.001:
+        raise ValueError("所选素材不足目标时长，请缩短成片或增加镜头")
+    for n, part in enumerate(sorted(free, key=lambda p: p.end - p.start)):
+        take = min(part.end-part.start, budget / (len(free)-n))
+        if take < 0.08 or take <= fade:
+            raise ValueError("目标时长不足，请缩短转场或减少片段")
+        _shorten(part, take)
+        budget -= take
+
+
+def _topic(clause):
+    query = re.sub(r"^(?:请|帮我|把|先|切到|接上|接|放|用|选取|选择|找出|找到|找|剪出|剪辑|截取|取|加入|展示|一个|一段|关于|所有|全部)+", "", clause.strip())
+    query = re.sub(r"^(?:(?:两位|两名|两个|这两位)?(?:老人|讲述者|嘉宾|他们))?(?:谈论|聊到|提到|说到|讲到|谈到|讨论|回忆|聊起|聊|讲)(?:的|关于)?", "", query)
+    return re.sub(r"(?:的?(?:所有|全部|完整的?)?(?:镜头|画面|片段|内容|对话|对白|发言|部分|那段)|找出来|放在一起|按顺序|。|\d+(?:\.\d+)?秒)+$", "", query)
+
+
+def _select_topics(text, shots, lookup, parts, append, protected):
+    text = re.sub("不要重复|避免重复|不重复|去重", "", text)
+    repeat = bool(re.search(r"重复(?:使用|播放|选取)?|允许重复", text))
+    twice = bool(re.search(r"(?:播放|重复|放)(?:两|2)遍", text))
+    all_hits = bool(re.search("所有|全部|每处|每次", text))
+    speech = bool(re.search("对白|发言|谈论|聊到|提到|说到|讲到|谈到|完整的?对话|的对话", text))
+    text = re.sub(r"(?:播放|重复|放)(?:两|2)遍|允许重复|重复(?:使用|播放|选取)?|保留完整的?(?:对话|发言|对白|语句|句子)|保留原声", "", text)
+    topics = re.split(r"(?:各取|每段|每个|各截|总长|总时长|剪成|拼成|拼接|合成|导出|制作成|，共|，使用|，加上|按(?:照)?这个顺序)", text)[0]
+    catalog = {(v.video_id, s.shot_id): (v, s) for v, s in shots}
+    order = {key: i for i, key in enumerate(catalog)}
+    fingerprints, origins = [], []
+    for clause in re.split(r"(?:然后|接着|再|最后|以及|[、,，和+→])", topics):
+        query = _topic(clause)
+        if not query or re.fullmatch(r"静音|交叉淡化|叠化|淡入淡出|\d+p|取|保留|去掉原声|不要声音|关闭声音", query):
+            continue
+        rows = [r for r in lookup(query) if r.get("auto_select", True) and (not speech or r.get("cue"))]
+        if not rows:
+            raise ValueError(f"未找到“{query}”的可信匹配，请换用原片对白、场景关键词或镜头编号")
+        if rows[0].get("cue"):
+            rows = [r for r in rows if r.get("cue")]
+        if all_hits:
+            rows.sort(key=lambda r: order[r["video_id"], r["shot_id"]])
+        for row in rows if all_hits else rows[:1]:
+            video, shot = catalog[row["video_id"], row["shot_id"]]
+            origin = video.metadata.get("source_sha256") or video.video_id
+            ranges = row.get("ranges") or [row.get("cue")]
+            for cue in ranges if all_hits else ranges[:1]:
+                if cue:
+                    a, b = cue["start"], cue["end"]
+                    if not repeat:
+                        # 不跨过无关语句。相同来源的重叠范围只保留一次。
+                        overlap = next((p for p, src in zip(parts, origins)
+                                        if src == origin and id(p) in protected
+                                        and a < p.end and p.start < b), None)
+                        if overlap:
+                            overlap.start, overlap.end = min(a, overlap.start), max(b, overlap.end)
+                            continue
+                    part = Segment(video_id=video.video_id, shot_id=shot.shot_id, label=query[:200],
+                                   start=a, end=b)
+                    parts.append(part)
+                    protected.add(id(part))
+                else:
+                    if not repeat:
+                        if any(src == origin and p.start < shot.end_seconds and shot.start_seconds < p.end
+                               for p, src in zip(parts, origins)):
+                            continue
+                        signature = fingerprint(video, shot) if not shot.transcript else None
+                        if duplicate_visual(signature, fingerprints):
+                            continue
+                        if signature is not None:
+                            fingerprints.append(signature)
+                    append(video, shot, query[:200])
+                origins.append(origin)
+                if len(parts) > 32:
+                    raise ValueError("命中超过 32 段，请缩小范围后分批剪辑")
+    if twice:
+        for part in parts[:]:
+            copy = part.model_copy()
+            parts.append(copy)
+            if id(part) in protected:
+                protected.add(id(copy))
+
+
 def parse_instruction(project, instruction, lookup):
     text = instruction.strip().lower()
     if not text or len(text) > 500:
@@ -162,6 +259,8 @@ def parse_instruction(project, instruction, lookup):
     if remove_pauses and re.search(r"不(?:要)?(?:自动)?(?:删除|剪掉|去掉|缩短|去除|压缩)", text):
         raise ValueError("请明确是否要缩短停顿，默认保留全部停顿")
     text = pause.sub("", text)
+    if "保留原声" in text and re.search(r"静音|去掉原声|不要声音|关闭声音", text):
+        raise ValueError("原声要求冲突，请明确保留原声还是静音")
     caption = re.compile(r"(不要|去掉|关闭|不加|不带|取消|加上|添加|加|烧录|带上|带|保留|配上|配)(?:中文)?字幕")
     choices = {word not in ("不要", "去掉", "关闭", "不加", "不带", "取消") for word in caption.findall(text)}
     if len(choices) > 1:
@@ -200,6 +299,7 @@ def parse_instruction(project, instruction, lookup):
         each = None
     shots = [(v, s) for v in ready for s in v.shots]
     parts = []
+    protected = set()
 
     def append(video, shot=None, label=""):
         begin = shot.start_seconds if shot else 0
@@ -212,6 +312,9 @@ def parse_instruction(project, instruction, lookup):
         refs = [(i, "镜头") for i in re.findall(r"镜头(\d+)(?![\d秒])", text)]
     if len(refs) > 32 or len(ranges) > 32:
         raise ValueError("一次最多选择 32 个片段")
+    text = re.sub(r"^(?:请|帮我|把|将|从)*(?:所有|全部)的?(?:视频|素材)(?:里|中)的?", "所有", text)
+    if refs and re.search(r"关于|谈到|谈论|说到|提到|聊到|对白|对话|出现|包含|讲到", text):
+        raise ValueError("请单独输入对白关键词，或用素材编号和时间范围精确选取")
     if refs:
         for index, kind in refs:
             pool = shots if kind == "镜头" else [(v, None) for v in ready]
@@ -222,31 +325,13 @@ def parse_instruction(project, instruction, lookup):
         if len(ready) != 1:
             raise ValueError("多个视频时，请写明时间范围属于第几个视频")
         append(ready[0])
-    elif re.search(r"全部|所有|按(?:照)?上传顺序|每(?:个|段|条)?(?:视频|素材)|按顺序拼接", text) and not visual_prompt(text):
+    elif re.match(r"^(?:请|帮我|把|将)*(?:(?:所有|全部|每)(?:个|段|条)?(?:视频|素材)|按(?:照)?上传顺序|按顺序拼接)", text) and not visual_prompt(text):
         for video in ready:
             append(video)
-    elif len(ready) == 1 and re.search(r"(?:开头|结尾|前|后|最后)\d+(?:\.\d+)?秒", text) and not visual_prompt(text):
+    elif len(ready) == 1 and re.match(r"^(?:请|帮我|把|截取|取|视频|素材|的)*(?:开头|结尾|前|后|最后)\d+(?:\.\d+)?秒", text) and not visual_prompt(text):
         append(ready[0])
     else:
-        # 保留主题顺序，去掉时长、分辨率和导出修饰语。
-        topics = re.split(r"(?:各取|每段|每个|各截|总长|总时长|剪成|拼成|拼接|合成|导出|制作成|，共|，使用|，加上|按(?:照)?这个顺序)", text)[0]
-        for clause in re.split(r"(?:然后|接着|再|最后|以及|[、,，和+→])", topics):
-            query = re.sub(r"^(?:请|帮我|把|先|切到|接上|接|放|用|选取|选择|找出|截取|取|加入|展示|一个|一段)+|(?:的?镜头|的?画面|的?片段|找出来|放在一起|按顺序|。|\d+(?:\.\d+)?秒)+$", "", clause.strip())
-            if not query or re.fullmatch(r"静音|交叉淡化|叠化|淡入淡出|\d+p|取|保留", query):
-                continue
-            rows = lookup(query)
-            if not rows:
-                raise ValueError(f"没有找到“{query}”的候选，请换关键词或使用镜头编号")
-            best = rows[0]
-            video, shot = next((v, s) for v, s in shots if (v.video_id, s.shot_id) == (best["video_id"], best["shot_id"]))
-            if best.get("cue"):
-                cue = best["cue"]
-                parts.append(Segment(video_id=video.video_id, shot_id=shot.shot_id, label=query,
-                                     start=cue["start"], end=cue["end"]))
-            elif parts and (parts[-1].video_id, parts[-1].shot_id) == (video.video_id, shot.shot_id):
-                parts[-1].label += "、" + query
-            else:
-                append(video, shot, query)
+        _select_topics(text, shots, lookup, parts, append, protected)
     if not parts:
         raise ValueError("请指定场景、镜头编号或裁剪区间")
     if ranges:
@@ -265,12 +350,15 @@ def parse_instruction(project, instruction, lookup):
             _shorten(part, float(seconds), position in ("最后", "结尾", "后"))
         each = None
     elif target is not None and each is None:
-        each = (target + fade * (len(parts) - 1)) / len(parts)
+        _allocate(parts, target + fade * (len(parts) - 1), protected, fade)
     elif len(parts) > 1 and length and not per and not sides:
         target = float(length[1])
-        each = (target + fade * (len(parts) - 1)) / len(parts)
+        each = None
+        _allocate(parts, target + fade * (len(parts) - 1), protected, fade)
     if each is not None and not ranges:
         for part in parts:
+            if id(part) in protected and each < part.end - part.start - 0.001:
+                raise ValueError("时长不足以保留完整对白，请调整时长或手动裁剪")
             _shorten(part, each, bool(sides and sides[0][0] in ("最后", "结尾", "后")))
     return Plan(instruction=instruction, segments=parts, target=target, fade=fade, subtitles=subtitles,
                 remove_pauses=remove_pauses,

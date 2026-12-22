@@ -14,6 +14,8 @@ from backend.app.domain.models import Project, Shot, Video
 from backend.app.services.clip_embedding import build_clip_provider
 from backend.app.services.index_pipeline import build_clip_indices
 from backend.app.services.search_pipeline import search_project
+from backend.app.services.content_selection import confident
+from backend.app.services.studio_plan import SCENES
 
 
 def load_project(manifest_path: Path, index_root: Path, provider, descriptions=None) -> Project:
@@ -148,6 +150,7 @@ def main() -> int:
         result = search_project(project, annotation["query"], top_k=100, embedding_provider=provider)
         original = sorted(result["results"], key=lambda item: (-item["clip_score"], item["video_id"], item["shot_id"]))
         optimized = result["results"]
+        accepted = next((key(r) for r in optimized if confident(r, annotation["query"], SCENES)), None)
         rows.append(
             {
                 "annotation_id": annotation["id"],
@@ -156,6 +159,9 @@ def main() -> int:
                 "relevant": sorted(annotation["relevant"]),
                 "original": measure(original, set(annotation["relevant"])),
                 "optimized": measure(optimized, set(annotation["relevant"])),
+                "auto_selection": accepted,
+                "auto_result": ("rejected" if not accepted else
+                                "hit" if accepted in annotation["relevant"] else "wrong"),
                 "original_top5": [key(item) for item in original[:5]],
                 "optimized_top5": [key(item) for item in optimized[:5]],
             }
@@ -166,6 +172,8 @@ def main() -> int:
         "query_count": len(rows),
         "annotation_file": str(annotation_path.relative_to(ROOT)),
         "results": rows,
+        "auto_selection": {k: sum(r["auto_result"] == k for r in rows)
+                           for k in ("hit", "wrong", "rejected")},
         "original": summarize(rows, "original"),
         "optimized": summarize(rows, "optimized"),
         "by_split": {

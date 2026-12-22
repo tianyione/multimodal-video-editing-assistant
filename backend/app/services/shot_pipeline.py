@@ -80,9 +80,48 @@ def merge_boundaries(transnet: list[dict[str, Any]], pyscene: list[dict[str, Any
     for candidate in candidates:
         if not merged or candidate - merged[-1] > tolerance_frames:
             merged.append(candidate)
-        else:
+        elif merged[-1] != 0:
             merged[-1] = round((merged[-1] + candidate) / 2)
     return merged
+
+
+def refine_boundaries(video_path, boundaries, total_frames, fps):
+    """只消除有淡入或瞬时闪光证据的短镜头，保留不确定的真实快切。"""
+    edges = sorted({0, *(b for b in boundaries if 0 < b < total_frames)})
+    removed, decisions = set(), []
+    capture = None
+    try:
+        for a, b in zip(edges, edges[1:] + [total_frames]):
+            if (b - a) / fps >= 0.4:
+                continue
+            if capture is None:
+                capture = cv2.VideoCapture(str(video_path))
+            left, right = max(0, a - 1), min(total_frames, b + 2)
+            capture.set(cv2.CAP_PROP_POS_FRAMES, left)
+            frames = []
+            for _ in range(left, right):
+                ok, frame = capture.read()
+                if not ok:
+                    break
+                frames.append(cv2.resize(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (48, 27)).astype(float))
+            levels = np.array([f.mean() for f in frames])
+            reason = "review_short"
+            if len(frames) == right - left and b < total_frames:
+                if (a == 0 and levels[0] < 16 and levels[-1] > 48
+                        and (np.diff(levels) > 2).sum() >= 3 and np.diff(levels).min() >= -3):
+                    removed.add(b)
+                    reason = "fade_in"
+                elif (a > 0 and np.abs(frames[0] - frames[b-left]).mean() < 12
+                      and all(x < 12 or x > 243 for x in levels[1:b-left])
+                      and abs(levels[0] - levels[1]) > 40):
+                    removed.update((a, b))
+                    reason = "flash"
+            decisions.append(dict(start=a, end_exclusive=b, reason=reason,
+                                  brightness=levels.round(1).tolist()))
+    finally:
+        if capture is not None:
+            capture.release()
+    return [e for e in edges if e not in removed], decisions
 
 
 def build_shots(boundaries: list[int], total_frames: int, fps: float) -> list[Shot]:
