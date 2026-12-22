@@ -6,6 +6,7 @@ import cv2
 import numpy as np
 
 from backend.app.services.index_pipeline import load_faiss_index
+from backend.app.services.visual_evidence import visual_evidence
 
 
 def normalize_topic(text):
@@ -63,6 +64,9 @@ def confident(row, query, scenes):
         return True
     desc = (row.get("description") or "").casefold()
     if "具体主体和动作需要视觉模型复核" in desc:
+        check = row.get("visual_check")
+        if check:
+            return check["supported"] and row.get("semantic_score", 0) >= 0.55
         desc = ""
     if len(query) >= 2 and query.casefold() in desc:
         return True
@@ -73,28 +77,16 @@ def confident(row, query, scenes):
         if re.search(pattern, rest):
             patterns.append(pattern)
             rest = re.sub(pattern, "", rest)
-    if desc and row.get("score", 0) >= 0.45:
-        # 已有描述可交叉核对时，要求两个不同的内容线索。避免仅凭候选内相对排名决策。
-        cues = [
-            "相片|照片", "作曲家|音乐家", "窗户|窗边|靠窗|窗前", "白裙|白纱|婚纱",
-            "女士|女子|女人|女性|女", "男子|男士|男人|男性|男", "树影|剪影",
-            "傍晚|落日|日落|夕阳", "纸|材料|文件", "图案|图标", "网页|页面|条目",
-            "侧脸|侧面", "黄色|黄花|金色", "白底|白色背景", "人物|头像|人像",
-            "写东西|写字|记录", "礼服|西装", "举起|抬起", "片尾|标识|标志",
-        ]
-        signals = {p for p in cues if re.search(p, desc)}
-        # 相同线索在多个词表中出现时只计一次。
-        remaining = query
-        for p in patterns:
-            if re.search(p, desc):
-                remaining = re.sub(p, " ", remaining)
-        signals = {p for p in signals if re.search(p, remaining)}
-        if (all(re.search(p, desc) for p in patterns)
-                and len(patterns) + len(signals) >= 2
-                and row.get("lexical_score", 0) >= 0.30):
+    if desc:
+        count, missing = visual_evidence(query, desc, scenes)
+        if missing:
+            return False
+        if count >= 2 and (row.get("lexical_score", row.get("score", 0)) >= 0.12
+                           or (row.get("image_score") or 0) >= 0.27):
             return True
-        names = re.findall("[a-z]{4,}", query.casefold())
-        if names and all(word in desc for word in names) and row.get("lexical_score", 0) >= 0.45:
+        if count and re.search("[a-z]{4,}", query.casefold()) and row.get("lexical_score", 0) >= 0.45:
+            return True
+        if count and row.get("lexical_score", row.get("score", 0)) >= 0.6:
             return True
     if not patterns or rest.strip("的在有与里上和"):
         return False

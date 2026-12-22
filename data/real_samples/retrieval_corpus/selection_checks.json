@@ -1,0 +1,308 @@
+{
+  "data_role": "engineering_development_sample",
+  "annotation_status": "assistant_draft_pending_human_review",
+  "basis": "优化前固定的改写与混淆查询，沿用原24张代表帧及代拟描述，未独立划分视频。负例表示代表帧标注无相应证据。",
+  "queries": [
+    {
+      "query": "红衣男士手持文件",
+      "relevant": [
+        "mixkit_interview_job_6052/shot_0001"
+      ]
+    },
+    {
+      "query": "戴眼镜的面试官",
+      "relevant": [
+        "mixkit_interview_office_5660/shot_0001"
+      ]
+    },
+    {
+      "query": "海滩的夕阳",
+      "relevant": [
+        "mixkit_sunset_beach_2168/shot_0001"
+      ]
+    },
+    {
+      "query": "林间的瀑布",
+      "relevant": [
+        "mixkit_waterfall_forest_2213/shot_0001"
+      ]
+    },
+    {
+      "query": "新娘头纱被掀起",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0004"
+      ]
+    },
+    {
+      "query": "窗边拥抱",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0008"
+      ]
+    },
+    {
+      "query": "彩色手绘图案",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0009"
+      ]
+    },
+    {
+      "query": "搜索栏里的editors",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0005"
+      ]
+    },
+    {
+      "query": "搜索框下方是地图",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0006"
+      ]
+    },
+    {
+      "query": "跳舞的网页",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0007"
+      ]
+    },
+    {
+      "query": "食物和watch now",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0008"
+      ]
+    },
+    {
+      "query": "黑白钢琴照片",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0009"
+      ]
+    },
+    {
+      "query": "侧面人头像和齿轮",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0010"
+      ]
+    },
+    {
+      "query": "白色背景的百科标志",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0011"
+      ]
+    },
+    {
+      "query": "黑金礼服",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0003"
+      ]
+    },
+    {
+      "query": "棕榈树的剪影",
+      "relevant": [
+        "mixkit_sunset_beach_2168/shot_0001"
+      ]
+    },
+    {
+      "query": "海滩上的汽车",
+      "relevant": []
+    },
+    {
+      "query": "日出时的海面",
+      "relevant": []
+    },
+    {
+      "query": "森林瀑布里的大熊猫",
+      "relevant": []
+    },
+    {
+      "query": "钢琴比赛",
+      "relevant": []
+    },
+    {
+      "query": "瀑布前的婚礼",
+      "relevant": []
+    },
+    {
+      "query": "面试官在弹钢琴",
+      "relevant": []
+    },
+    {
+      "query": "雪山",
+      "relevant": []
+    },
+    {
+      "query": "火箭发射",
+      "relevant": []
+    },
+    {
+      "query": "海边日落时的火车",
+      "relevant": []
+    },
+    {
+      "query": "穿蓝衣服的面试官",
+      "relevant": []
+    },
+    {
+      "query": "猫咪在钢琴上",
+      "relevant": []
+    },
+    {
+      "query": "婚礼新娘在游泳",
+      "relevant": []
+    },
+    {
+      "query": "显示巴黎的地图",
+      "relevant": []
+    },
+    {
+      "query": "海面上的轮船",
+      "relevant": []
+    },
+    {
+      "query": "森林里的雪人",
+      "relevant": []
+    },
+    {
+      "query": "指挥交通的警察",
+      "relevant": []
+    },
+    {
+      "query": "黑底的Wikipedia标志",
+      "relevant": []
+    },
+    {
+      "query": "绿色衣服的男子在踢球",
+      "relevant": []
+    },
+    {
+      "query": "新娘在开车",
+      "relevant": []
+    },
+    {
+      "query": "沙漠日落",
+      "relevant": []
+    }
+  ],
+  "unassisted": [
+    {
+      "query": "森林瀑布",
+      "relevant": [
+        "mixkit_waterfall_forest_2213/shot_0001"
+      ]
+    },
+    {
+      "query": "海边日落",
+      "relevant": [
+        "mixkit_sunset_beach_2168/shot_0001"
+      ]
+    },
+    {
+      "query": "棕榈树",
+      "relevant": [
+        "mixkit_sunset_beach_2168/shot_0001"
+      ]
+    },
+    {
+      "query": "飞瀑",
+      "relevant": [
+        "mixkit_waterfall_forest_2213/shot_0001"
+      ]
+    },
+    {
+      "query": "面试",
+      "relevant": [
+        "mixkit_interview_job_6052/shot_0001",
+        "mixkit_interview_office_5660/shot_0001"
+      ]
+    },
+    {
+      "query": "钢琴",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0009"
+      ]
+    },
+    {
+      "query": "跳舞",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0007"
+      ]
+    },
+    {
+      "query": "新娘",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0003",
+        "wikimedia_wikipedia20_darya_avner/shot_0002",
+        "wikimedia_wikipedia20_darya_avner/shot_0004"
+      ]
+    },
+    {
+      "query": "拥抱",
+      "relevant": [
+        "wikimedia_wikipedia20_darya_avner/shot_0008"
+      ]
+    },
+    {
+      "query": "美食",
+      "relevant": [
+        "wikimedia_wp25post1/shot_0008"
+      ]
+    },
+    {
+      "query": "海滩",
+      "relevant": [
+        "mixkit_sunset_beach_2168/shot_0001"
+      ]
+    },
+    {
+      "query": "树林",
+      "relevant": [
+        "mixkit_waterfall_forest_2213/shot_0001"
+      ]
+    },
+    {
+      "query": "日出",
+      "relevant": []
+    },
+    {
+      "query": "雪山",
+      "relevant": []
+    },
+    {
+      "query": "马路",
+      "relevant": []
+    },
+    {
+      "query": "猫咪",
+      "relevant": []
+    },
+    {
+      "query": "海边汽车",
+      "relevant": []
+    },
+    {
+      "query": "瀑布婚礼",
+      "relevant": []
+    },
+    {
+      "query": "湖泊",
+      "relevant": []
+    },
+    {
+      "query": "夜景",
+      "relevant": []
+    },
+    {
+      "query": "草原",
+      "relevant": []
+    },
+    {
+      "query": "小狗",
+      "relevant": []
+    },
+    {
+      "query": "森林滑雪",
+      "relevant": []
+    },
+    {
+      "query": "海边火箭发射",
+      "relevant": []
+    }
+  ]
+}

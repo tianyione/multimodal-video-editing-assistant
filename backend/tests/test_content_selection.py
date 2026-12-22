@@ -106,3 +106,31 @@ def test_short_shots(monkeypatch, levels, edges, expected):
     assert merge_boundaries([{"start_frame": 4}], []) == [0]
     refined, decisions = refine_boundaries("demo", edges, len(levels), 25)
     assert refined == expected and decisions
+
+
+def test_unique_dialogue_skips_image_encoder(api, monkeypatch):
+    def unexpected():
+        pytest.fail("唯一对白命中不应加载图像检索模型")
+
+    monkeypatch.setattr("backend.app.studio.build_clip_provider", unexpected)
+    rows = api.get("/projects/test/candidates", params={"q": "端午节"}).json()
+    assert len(rows) == 1 and len(rows[0]["ranges"]) == 2
+    assert rows[0]["strategy"] == "subtitle_phrase"
+    result = api.post("/projects/test/plan", json={"instruction": "端午节的所有对白，加中文字幕"})
+    assert result.is_success and len(result.json()["metadata"]["plan"]["segments"]) == 2
+
+
+def test_ambiguous_dialogue_keeps_ranking(speech, tmp_path, monkeypatch):
+    from copy import deepcopy
+    from backend.app import config, main, studio
+    monkeypatch.setattr(config, "settings", config.Settings(data_root=str(tmp_path)))
+    monkeypatch.setenv("VIDEO_ASSISTANT_ENABLE_CLIP", "0")
+    copy = deepcopy(speech)
+    copy.video_id = "second"
+    ProjectStore(tmp_path / "projects").save(Project("test", "同词", videos=[speech, copy]))
+    calls = []
+    monkeypatch.setattr(studio, "build_clip_provider", lambda: calls.append(True))
+    with TestClient(main.create_app()) as client:
+        result = client.post("/projects/test/plan", json={"instruction": "端午节的所有对白"})
+        assert result.is_success and len(result.json()["metadata"]["plan"]["segments"]) == 4
+        assert calls == [True]

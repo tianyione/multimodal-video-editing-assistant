@@ -1,0 +1,66 @@
+{
+  "data_role": "engineering_development_sample",
+  "date": "2026-12-22",
+  "license": "CC BY 3.0",
+  "license_url": "https://creativecommons.org/licenses/by/3.0/",
+  "provenance": "Wikimedia Commons 文件页列出作者、许可和 YouTubeReviewBot 复核。仅作开发，未经说话人、噪声及字幕真值标注。",
+  "changes": "截取、转码 H.264/AAC，选段成片加原始 ASR 中文字幕。原始媒体及派生视频仅在本机。",
+  "sources": [
+    {
+      "source": "https://commons.wikimedia.org/wiki/File:2020年5月25日_周建平谈中国空间站：怎么建？有何用？.webm",
+      "author": "中国新闻网",
+      "source_sha256": "bec6e426baff120148e68f31fdbc6555ee199800572b262adc0c24c04a615c40",
+      "category": "普通话播报与受访者",
+      "clips": [
+        {
+          "file": "普通话-空间站.mp4",
+          "excerpt_seconds": [
+            0,
+            58
+          ],
+          "sha256": "250092dee7a948a8a5c874268635ecffde606029c59cc8689a4f6f92dfec5a4f"
+        }
+      ]
+    },
+    {
+      "source": "https://commons.wikimedia.org/wiki/File:2020年5月27日_乌鲁木齐“分享集市”：优先为低收入人群提供就业机会.webm",
+      "author": "中国新闻网",
+      "source_sha256": "f05c29ac98866aa4e85b116438bc47368ffb2cbe1cc66fe0c87a63d4da8cf79d",
+      "category": "集市现场原声与解说",
+      "clips": [
+        {
+          "file": "现场采访-分享集市.mp4",
+          "excerpt_seconds": [
+            0,
+            52
+          ],
+          "sha256": "9ad55cf0a3d4ac91720fa5e10a90464c7aa1811d19c36c5bc2fa02f91cbd93bf"
+        }
+      ]
+    },
+    {
+      "source": "https://commons.wikimedia.org/wiki/File:2020年5月25日_从“新概念”到“遍地开花”_代表委员热议5G新发展.webm",
+      "author": "中国新闻网",
+      "source_sha256": "ff2a4f166a1c13ef0cacec6df303c5a0dc1148355777290e160fd95c008e5317",
+      "category": "多人采访报道，同一来源的连续节选保持同组",
+      "clips": [
+        {
+          "file": "多人访谈-5G发展.mp4",
+          "excerpt_seconds": [
+            0,
+            105
+          ],
+          "sha256": "d2f50749ce4321a3514cd9a7a5a15705b3825a66fca99904882eff6cc44b46fb"
+        },
+        {
+          "file": "多人访谈-智慧医院.mp4",
+          "excerpt_seconds": [
+            105,
+            165
+          ],
+          "sha256": "ddb1467829dba15ea073d677b25a10837081befb057c8efe438b00336a8b3a5d"
+        }
+      ]
+    }
+  ]
+}

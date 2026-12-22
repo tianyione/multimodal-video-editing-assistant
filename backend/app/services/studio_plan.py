@@ -190,7 +190,7 @@ def _select_topics(text, shots, lookup, parts, append, protected):
     all_hits = bool(re.search("所有|全部|每处|每次", text))
     speech = bool(re.search("对白|发言|谈论|聊到|提到|说到|讲到|谈到|完整的?对话|的对话", text))
     text = re.sub(r"(?:播放|重复|放)(?:两|2)遍|允许重复|重复(?:使用|播放|选取)?|保留完整的?(?:对话|发言|对白|语句|句子)|保留原声", "", text)
-    topics = re.split(r"(?:各取|每段|每个|各截|总长|总时长|剪成|拼成|拼接|合成|导出|制作成|，共|，使用|，加上|按(?:照)?这个顺序)", text)[0]
+    topics = re.split(r"(?:各取|每段|每个|各截|总长|总时长|剪成|拼成(?=[约为\d])|拼接|合成|导出|制作成|，共|，使用|，加上|按(?:照)?这个顺序)", text)[0]
     catalog = {(v.video_id, s.shot_id): (v, s) for v, s in shots}
     order = {key: i for i, key in enumerate(catalog)}
     fingerprints, origins = [], []
@@ -273,7 +273,7 @@ def parse_instruction(project, instruction, lookup):
         raise ValueError("当前素材没有字幕，请先生成或添加字幕")
     if re.search(r"上一版|刚才|上次|如果|要是|别出现|排除|避开|不要(?:出现|人物|人脸)|比.+(?:多|少|长|短)|缩短|延长", text):
         raise ValueError("这条要求包含条件、相对时长或上下文修改，建议使用「请助手代拟」并保留当前时间轴。")
-    text = re.sub(r"(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])(?=个|段|秒|条|号|镜头|份)", _numeral, text)
+    text = re.sub(r"(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])(?=个(?!人)|段|秒|条|号|镜头|份)", _numeral, text)
     if re.search(r"字幕|配乐|背景音乐|加速|慢放|倍速|倒放|静音段|竖屏|滤镜|水印|4k|分钟|不要.*(?:镜头|画面)|去掉静音|删除静音", text):
         raise ValueError("这条要求含有当前本地解析器暂不支持的操作。可指定镜头、时间、场景、静音、叠化及分辨率。")
     resolution = re.search(r"(\d{3,4})p", text)

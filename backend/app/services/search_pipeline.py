@@ -15,7 +15,8 @@ from pathlib import Path
 from backend.app.domain.models import Project, Shot
 from backend.app.services.clip_embedding import EmbeddingProvider
 from backend.app.services.index_pipeline import load_faiss_index
-from backend.app.services.studio_plan import visual_prompt
+from backend.app.services.studio_plan import SCENES, visual_prompt
+from backend.app.services.visual_evidence import scene_checks, verify_images
 from backend.app.services.video_type import retrieval_weights
 
 
@@ -111,11 +112,20 @@ def search_project_clip(
     """使用已经落盘的 CLIP 图像/文本索引执行融合检索。"""
 
     prompt = visual_prompt(query)
-    vectors = embedding_provider.encode_texts([query, prompt] if prompt else [query])
+    terms, contrasts = [], []
+    if prompt and any("具体主体和动作需要视觉模型复核" in (s.description or "")
+                      for v in project.videos for s in v.shots):
+        terms, contrasts = scene_checks(query, SCENES)
+    probes = list(dict.fromkeys(terms + contrasts))
+    prompts = [query, prompt] if prompt else [query]
+    for word in probes:
+        if "a photo of " + word not in prompts:
+            prompts.append("a photo of " + word)
+    vectors = embedding_provider.encode_texts(prompts)
     query_vectors = vectors[:1]
-    image_vectors = vectors[-1:]
+    image_vectors = vectors[1:] if prompt else query_vectors
     weights_by_token = _query_weights(query, [s for v in project.videos for s in v.shots])
-    if vectors.shape[0] != (2 if prompt else 1):
+    if vectors.shape[0] != len(prompts):
         raise ValueError("CLIP 查询向量数量不正确")
     rows = []
     for video in project.videos:
@@ -137,6 +147,10 @@ def search_project_clip(
             continue
         image_scores, image_rows = image_index.search(image_vectors.astype("float32"), image_index.ntotal)
         text_scores, text_rows = text_index.search(query_vectors.astype("float32"), text_index.ntotal)
+        probe_results = {}
+        for word in probes:
+            pos = prompts.index("a photo of " + word) - 1
+            probe_results[word] = dict(zip(image_rows[pos].tolist(), image_scores[pos].tolist()))
         image_by_row = {
             int(row): float(score)
             for row, score in zip(image_rows[0].tolist(), image_scores[0].tolist())
@@ -166,6 +180,8 @@ def search_project_clip(
                 {
                     "video_id": video.video_id,
                     "shot_id": shot.shot_id,
+                    **({"_probes": {w: round(results[row], 6) for w, results in probe_results.items()}}
+                       if probes else {}),
                     "clip_score": round(float(clip_score), 6),
                     "lexical_score": round(float(lexical_score), 6),
                     "text_score": round(text_score, 6) if text_score is not None else None,
@@ -180,6 +196,7 @@ def search_project_clip(
                     "strategy": "clip_fused_lexical_rerank",
                 }
             )
+    verify_images(rows, terms, contrasts)
     # 缺失索引的素材仍可凭字幕或描述命中。
     indexed = {(r["video_id"], r["shot_id"]) for r in rows}
     if rows:

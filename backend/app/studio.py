@@ -54,6 +54,15 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
         return media(exports / project_id / f"{token}.{fmt}", exports / project_id,
                      f"edit-{token[:8]}.{fmt}")
 
+    def unique_dialogue(project, query):
+        # 只有一个命中镜头时，排序不可能改变选择。保留同镜头的全部发言范围。
+        rows = []
+        add_dialogue(rows, project.videos, query)
+        if len(rows) == 1:
+            rows[0]["auto_select"] = True
+            return rows
+        return []
+
     def candidates(project, query, provider=None):
         rows = search(project, {"query": query, "top_k": 10000}, provider)["results"]
         add_dialogue(rows, project.videos, query)
@@ -66,7 +75,8 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
         if not q.strip():
             raise HTTPException(422, "请输入检索内容")
         with lock:
-            rows = candidates(load_project(project_id), q.strip())
+            project = load_project(project_id)
+            rows = unique_dialogue(project, q.strip()) or candidates(project, q.strip())
             if rows and rows[0].get("cue"):
                 return [row for row in rows if row.get("cue")][:10]
             # 弱匹配仅供人工浏览，保留原有多模态排序，不能据此自动选段。
@@ -139,9 +149,19 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
                         script = make_script(latest, Plan(**record["plan"]))
                         store.save(latest)
                         return script.to_dict()
+            provider = None
+
+            def lookup(query):
+                nonlocal provider
+                direct = unique_dialogue(project, query)
+                if direct:
+                    return direct
+                if provider is None:
+                    provider = build_clip_provider()
+                return candidates(project, query, provider)
+
             with lock:
-                provider = build_clip_provider()
-                plan = parse_instruction(project, body.instruction, lambda q: candidates(project, q, provider))
+                plan = parse_instruction(project, body.instruction, lookup)
             del provider
             script = make_script(project, plan)
             if instruction_provider is not None:
