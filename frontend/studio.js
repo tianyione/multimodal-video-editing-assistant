@@ -1,4 +1,4 @@
-const blank = () => ({instruction: "", segments: [], resolution: "720p", fade: 0, mute: false, subtitles: false, target: null});
+const blank = () => ({instruction: "", segments: [], resolution: "720p", fade: 0, mute: false, subtitles: false, remove_pauses:false, target: null});
 
 async function api(path, data, method="POST") {
   const options = {};
@@ -54,7 +54,10 @@ Vue.createApp({
     cues() { return this.source?.subtitles || []; },
     matches() { return this.cues.filter(c => c.text.toLowerCase().includes(this.cueQuery.trim().toLowerCase())); },
     parts() { return this.plan.segments; },
+    pauses() { return this.saved?.metadata?.pauses; },
+    cuts() { return this.saved?.metadata.pause_suggestions || this.saved?.clips.find(op => op.op === "DELETE_SILENCE")?.cuts || []; },
     duration() {
+      if (this.pauses) return this.saved.metadata.duration;
       return this.parts.reduce((sum,p) => sum + p.end - p.start, 0) - Math.max(0,this.parts.length-1)*this.plan.fade;
     },
     base() { return "/projects/" + this.pid; },
@@ -63,6 +66,7 @@ Vue.createApp({
       return this.preview ? this.outputUrl : this.active ? this.base+"/videos/"+this.active.video_id+"/media" : "";
     },
     examples() {
+      if (this.videos.some(v => v.subtitles.length)) return ["所有视频，缩短停顿，加字幕", "第1个视频前5秒"];
       return this.videos.length > 1 ? ["所有视频各取3秒", "第2个视频和第1个视频各取3秒，交叉淡化"] :
         ["截取前3秒", "截取0到2秒和3到5秒", "第1个镜头"];
     }
@@ -199,6 +203,28 @@ Vue.createApp({
       this.saved = this.output = null;
       this.message = "时间轴已修改，请保存版本或重新渲染";
     },
+    inspectPauses() {
+      this.run(async () => {
+        this.message = "正在本机检测语音和低音量间隙…";
+        this.saved = await api(this.base+"/timeline/inspect", this.plan);
+        this.message = this.cuts.length ? "点击时间回听原声，已勾选的停顿将缩短。相同素材重复使用时同步生效。" :
+          "未发现可安全缩短的停顿，保留原时长";
+      });
+    },
+    setPause(c) {
+      const keep = this.plan.keep_pauses || [];
+      const video_id = this.parts[c.segment-1].video_id;
+      this.plan.keep_pauses = c.kept
+        ? keep.filter(k => k.video_id!==video_id || k.start!==c.start || k.end!==c.end)
+        : [...keep, {video_id, start:c.start, end:c.end}];
+      this.changed();
+      this.inspectPauses();
+    },
+    hearCut(c) {
+      const p = this.parts[c.segment-1];
+      this.watch({...p, start:Math.max(p.start,c.start-1), end:Math.min(p.end,c.end+1)});
+      this.$nextTick(() => this.$refs.player?.play().catch(()=>{}));
+    },
     cuePart(c) {
       const start = c.start_seconds, end = c.end_seconds;
       const shot = this.shots.find(s => s.video_id === this.source.video_id && s.start <= start && s.end > start);
@@ -230,6 +256,7 @@ Vue.createApp({
         }
         await this.refresh();
         this.editing = this.results = null;
+        if (!this.output) this.saved = null;
         this.cueQuery = "";
         this.message = "已更新原片字幕和检索文本。已导出版本保持原样，重新渲染后生效。";
       });

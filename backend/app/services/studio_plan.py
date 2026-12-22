@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.domain.edit_script import EditScript
 from backend.app.services.edit_validation import validate_edit_script
+from backend.app.services.pause_edit import collapse_time, find_pauses, select_cuts
 from backend.app.services.subtitle_pipeline import timeline_subtitles
 
 
@@ -19,6 +20,13 @@ class Segment(BaseModel):
     label: str = Field(default="", max_length=200)
 
 
+class KeptPause(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    video_id: str
+    start: float = Field(ge=0)
+    end: float = Field(gt=0)
+
+
 class Plan(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
     instruction: str = Field(max_length=500)
@@ -27,6 +35,8 @@ class Plan(BaseModel):
     fade: float = Field(default=0, ge=0, le=3)
     mute: bool = False
     subtitles: bool = False
+    remove_pauses: bool = False
+    keep_pauses: list[KeptPause] = Field(default_factory=list, max_length=512)
     target: float | None = Field(default=None, gt=0)
     request_id: str | None = Field(default=None, pattern="^[a-f0-9]{12}$")
 
@@ -35,6 +45,8 @@ def make_script(project, plan: Plan) -> EditScript:
     videos = {v.video_id: v for v in project.videos}
     ops = []
     duration = 0
+    cuts, timeline_cuts, suggestions = [], [], []
+    keep = {(c.video_id, c.start, c.end) for c in plan.keep_pauses}
     for i, part in enumerate(plan.segments, 1):
         video = videos.get(part.video_id)
         if not video or not video.duration_seconds or video.status.value != "success":
@@ -49,6 +61,16 @@ def make_script(project, plan: Plan) -> EditScript:
         times = {"start_seconds": part.start, "end_seconds": part.end}
         ops.extend([{"op": "SELECT", "video_id": part.video_id, "shot_id": part.shot_id, **times},
                     {"op": "TRIM", **times}])
+        if plan.remove_pauses and video.metadata.get("has_audio"):
+            gaps = find_pauses(video.source_path)
+            for a, b in select_cuts(gaps, part.start, part.end, video.subtitles, plan.fade):
+                preserve = (part.video_id, a, b) in keep
+                suggestions.append(dict(video_id=part.video_id, segment=i, start=a, end=b, kept=preserve))
+                if preserve:
+                    continue
+                cuts.append({"segment": i, "start": a, "end": b})
+                origin = duration - (i - 1) * plan.fade - part.start
+                timeline_cuts.append((origin + a, origin + b))
         duration += length
     joins = len(plan.segments) - 1
     if joins:
@@ -56,6 +78,11 @@ def make_script(project, plan: Plan) -> EditScript:
     elif plan.fade:
         raise ValueError("交叉淡化需要至少两个片段")
     duration = round(duration - joins * plan.fade, 4)
+    if plan.remove_pauses:
+        if len(cuts) + len(plan.segments) > 64:
+            raise ValueError("片段与停顿剪点合计超过 64 个，请分段处理")
+        ops.append({"op": "DELETE_SILENCE", "cuts": cuts})
+        duration = collapse_time(duration, timeline_cuts)
     if plan.subtitles:
         ops.append({"op": "SUBTITLE", "source": "project", "style": "default"})
     ops.append({"op": "EXPORT", "format": "mp4", "resolution": plan.resolution, "mute": plan.mute})
@@ -64,6 +91,13 @@ def make_script(project, plan: Plan) -> EditScript:
                             "plan": plan.model_dump(), "duration": duration, "parser": "local_rules"})
     if plan.subtitles:
         script.metadata["captions"] = timeline_subtitles(project, plan.segments, plan.fade)
+        for cue in script.metadata["captions"]:
+            if timeline_cuts:
+                cue["start"] = collapse_time(cue["start"], timeline_cuts)
+                cue["end"] = collapse_time(cue["end"], timeline_cuts)
+    if plan.remove_pauses:
+        script.metadata["pauses"] = {"count": len(cuts), "seconds": round(sum(b-a for a,b in timeline_cuts), 3)}
+        script.metadata["pause_suggestions"] = suggestions
     result = validate_edit_script(script, source_duration=max(v.duration_seconds or 0 for v in videos.values()))
     if not result.valid:
         raise ValueError("，".join(f"{issue.path} {issue.message}" for issue in result.issues))
@@ -123,12 +157,19 @@ def parse_instruction(project, instruction, lookup):
     if not ready or len(ready) != len(project.videos):
         raise ValueError("请先完成所有素材的分析")
     text = re.sub(r"\s+", "", text) if not re.search("[a-z]{2}", text) else text
+    pause = re.compile(r"(?:自动)?(?:删除|剪掉|去掉|缩短|去除|压缩)(?:较长的?|多余的?|长时间的?|长)?(?:停顿|静音段?|无声段)")
+    remove_pauses = bool(pause.search(text))
+    if remove_pauses and re.search(r"不(?:要)?(?:自动)?(?:删除|剪掉|去掉|缩短|去除|压缩)", text):
+        raise ValueError("请明确是否要缩短停顿，默认保留全部停顿")
+    text = pause.sub("", text)
     caption = re.compile(r"(不要|去掉|关闭|不加|不带|取消|加上|添加|加|烧录|带上|带|保留|配上|配)(?:中文)?字幕")
     choices = {word not in ("不要", "去掉", "关闭", "不加", "不带", "取消") for word in caption.findall(text)}
     if len(choices) > 1:
         raise ValueError("字幕要求冲突，请明确是否烧录字幕")
     subtitles = True in choices
     text = caption.sub("", text)
+    if remove_pauses and not text.strip("，,。 "):
+        text = "所有视频"
     if subtitles and not any(v.subtitles for v in ready):
         raise ValueError("当前素材没有字幕，请先生成或添加字幕")
     if re.search(r"上一版|刚才|上次|如果|要是|别出现|排除|避开|不要(?:出现|人物|人脸)|比.+(?:多|少|长|短)|缩短|延长", text):
@@ -232,5 +273,6 @@ def parse_instruction(project, instruction, lookup):
         for part in parts:
             _shorten(part, each, bool(sides and sides[0][0] in ("最后", "结尾", "后")))
     return Plan(instruction=instruction, segments=parts, target=target, fade=fade, subtitles=subtitles,
+                remove_pauses=remove_pauses,
                 resolution=resolution[0] if resolution else "720p",
                 mute=bool(re.search(r"静音|去掉原声|不要声音|关闭声音", text)))

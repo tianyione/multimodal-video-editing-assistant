@@ -20,21 +20,31 @@ def compile_timeline(project, script, output: Path):
     args = ["-n", "-filter_complex_threads", "2"]
     graph = []
     elapsed = 0
+    cuts = next((op["cuts"] for op in script.clips if op["op"] == "DELETE_SILENCE"), [])
     for i, (video, trim) in enumerate(zip(selected, trims)):
         start = trim["start_seconds"]
         seconds = trim["end_seconds"] - start
+        gaps = [(c["start"], c["end"]) for c in cuts if c["segment"] == i + 1]
+        video_select = audio_select = ""
+        if gaps:
+            # 先统一到 25 fps 再删帧。同一帧号对应 48 kHz 音频的 1920 个采样，
+            # 避免在非整数帧率素材上反复 seek 导致每个接缝重新取整。
+            spans = [(round((a-start)*25), round((b-a)*25)) for a, b in gaps]
+            skip = "+".join(f"between(n,{first},{first+count-1})" for first, count in spans)
+            video_select = f",select='not({skip})',setpts=N"
+            audio_select = f",asetnsamples=n=1920:p=0,aselect='not({skip})',asetpts=N/SR/TB"
         # 逐输入精确 seek 并重编码，避免完整解码长视频的前缀。
         args += ["-accurate_seek", "-ss", str(start), "-t", str(seconds),
                  "-threads", "2", "-i", str(Path(video.source_path).resolve())]
         graph.append(
             f"[{i}:v:0]setpts=PTS-STARTPTS,fps=25,scale={width}:{height}:force_original_aspect_ratio=decrease,"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,"
-            f"tpad=stop_mode=clone:stop_duration=0.08,trim=duration={seconds},settb=AVTB[v{i}]"
+            f"tpad=stop_mode=clone:stop_duration=0.08,trim=duration={seconds}{video_select},settb=AVTB[v{i}]"
         )
         if audio:
             source = (f"[{i}:a:0]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad"
                       if video.metadata.get("has_audio") else "anullsrc=r=48000:cl=stereo")
-            graph.append(f"{source},atrim=duration={seconds},asetpts=PTS-STARTPTS[a{i}]")
+            graph.append(f"{source},atrim=duration={seconds},asetpts=PTS-STARTPTS{audio_select}[a{i}]")
         if i == 0:
             vout, aout = "[v0]", "[a0]"
         else:
@@ -48,7 +58,7 @@ def compile_timeline(project, script, output: Path):
                 graph.append(f"{inputs}concat=n=2:v=1:a={int(audio)}{outputs}")
             vout, aout = f"[cv{i}]", f"[ca{i}]"
             elapsed -= fade
-        elapsed += seconds
+        elapsed += seconds - sum(b-a for a,b in gaps)
     if script.metadata.get("captions"):
         graph.append(f"{vout}ass={output.stem.split('.')[0]}.ass[captioned]")
         vout = "[captioned]"
@@ -77,6 +87,10 @@ def render_timeline(project, script, root):
         duration = float(info["format"]["duration"])
         if not any(s["codec_type"] == "video" for s in info["streams"]):
             raise ValueError("输出缺少视频轨道")
+        for track in info["streams"]:
+            if track["codec_type"] in ("audio", "video") and track.get("duration") is not None:
+                if abs(float(track["duration"]) - script.metadata["duration"]) > 0.12:
+                    raise ValueError("音轨或画面时长与剪辑计划偏差超过 0.12 秒，请核对剪点")
         if abs(duration - script.metadata["duration"]) > 0.12:
             raise ValueError(f"成片时长 {duration:.3f} 秒与计划偏差过大，请检查片段")
         partial.replace(output)

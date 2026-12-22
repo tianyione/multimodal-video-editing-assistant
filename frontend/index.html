@@ -159,16 +159,29 @@
     </aside>
     <section class="timeline">
       <div class="row options">
-        <h2>时间轴 <small>{{parts.length}} 段 · {{duration.toFixed(2)}} 秒</small></h2>
+        <h2>时间轴 <small>{{parts.length}} 段 · {{plan.remove_pauses && !pauses?'原长 ':''}}{{duration.toFixed(2)}} 秒</small></h2>
         <div class="spacer"></div>
         <label>交叉淡化 <input type="number" min="0" max="3" step=".1" v-model.number="plan.fade" :disabled="busy || parts.length<2" @input="changed"> 秒</label>
         <label><input type="checkbox" v-model="plan.mute" :disabled="busy" @change="changed"> 静音</label>
         <label><input type="checkbox" v-model="plan.subtitles" :disabled="busy" @change="changed"> 烧录字幕</label>
+        <label title="按人声和音量检测长停顿，保留两侧留白"><input type="checkbox" v-model="plan.remove_pauses" :disabled="busy" @change="changed"> 缩短停顿</label>
         <select v-model="plan.resolution" aria-label="输出分辨率" :disabled="busy" @change="changed">
           <option>480p</option><option>720p</option><option>1080p</option>
         </select>
         <button @click="submit(false)" :disabled="busy || !parts.length">保存版本</button>
         <button class="primary" :disabled="busy || !parts.length" @click="submit(true)">渲染并预览</button>
+      </div>
+      <div v-if="plan.remove_pauses && parts.length" class="pause-review row">
+        <button v-if="!pauses" @click="inspectPauses" :disabled="busy">检测停顿</button>
+        <small v-if="!pauses">检测至少 0.8 秒的语音间隙，前后各保留至少 0.2 秒</small>
+        <template v-else>
+          <strong>{{pauses.count ? '缩短 '+pauses.count+' 处 · 节省 '+pauses.seconds.toFixed(2)+' 秒' : cuts.length ? '已保留所有停顿' : '没有可安全缩短的停顿'}}</strong>
+          <small v-if="cuts.length">勾选缩短 · 点击回听原声</small>
+          <span v-for="c in cuts" :key="c.segment+'-'+c.start">
+            <input type="checkbox" :checked="!c.kept" :disabled="busy" @change="setPause(c)" :aria-label="'缩短第'+c.segment+'段'+c.start+'秒处停顿'">
+            <button :disabled="busy" @click="hearCut(c)">▶ 第 {{c.segment}} 段 · {{c.start.toFixed(2)}}–{{c.end.toFixed(2)}} 秒</button>
+          </span>
+        </template>
       </div>
       <div v-if="!parts.length" class="hint">输入要求生成方案，或点击镜头旁的 ＋ 手动添加片段</div>
       <div class="strip">

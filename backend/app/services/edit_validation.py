@@ -1,6 +1,6 @@
 """Edit Script 的五类静态校验。"""
 
-from typing import Any
+import math
 
 from backend.app.domain.edit_script import ALLOWED_OPS, EditScript, ValidationIssue, ValidationResult
 
@@ -65,14 +65,42 @@ def validate_edit_script(script: EditScript, source_duration: float | None = Non
         if not any(item.get("op") == "TRIM" for item in clips[select_index + 1 : next_select]):
             issues.append(ValidationIssue("完整性", f"clips[{select_index}]", "每个 SELECT 后必须有 TRIM", "为选中的镜头添加裁剪范围"))
 
-    if script.target_duration_seconds is not None and source_duration is not None:
+    removed = 0.0
+    pauses = [i for i, item in enumerate(clips) if item.get("op") == "DELETE_SILENCE"]
+    if pauses:
+        i = pauses[0]
+        path = f"clips[{i}]"
+        if (len(pauses) > 1 or not trim_positions or max(trim_positions) >= i or
+                any(item.get("op") in ("SUBTITLE", "EXPORT") for item in clips[:i])):
+            issues.append(ValidationIssue("依赖顺序", path, "缩短停顿只能在全部裁剪后、字幕和导出前执行一次"))
+        cuts = clips[i].get("cuts", [])
+        if not isinstance(cuts, list):
+            issues.append(ValidationIssue("完整性", path, "停顿剪点应为列表"))
+            cuts = []
+        last = {}
+        for index, cut in enumerate(cuts):
+            try:
+                n, a, b = cut["segment"], cut["start"], cut["end"]
+                if type(n) is not int or not 1 <= n <= len(trim_positions):
+                    raise ValueError()
+                trim = clips[trim_positions[n-1]]
+                if (not math.isfinite(a) or not math.isfinite(b) or
+                        not last.get(n, trim["start_seconds"]) < a < b < trim["end_seconds"]):
+                    raise ValueError()
+                last[n] = b
+                removed += b-a
+            except (KeyError, TypeError, ValueError, OverflowError):
+                issues.append(ValidationIssue("越界", f"{path}.cuts[{index}]", "停顿须在片段内部、递增且无重叠"))
+
+    unresolved = pauses and "cuts" not in clips[pauses[0]]
+    if script.target_duration_seconds is not None and source_duration is not None and not unresolved:
         explicit_ranges = [
             (float(item["start_seconds"]), float(item["end_seconds"]))
             for item in clips
             if item.get("op") == "TRIM" and item.get("start_seconds") is not None and item.get("end_seconds") is not None
         ]
         if explicit_ranges:
-            total = sum(end - start for start, end in explicit_ranges)
+            total = sum(end - start for start, end in explicit_ranges) - removed
             for item in clips:
                 if item.get("op") == "CONCAT" and item.get("transition") == "crossfade":
                     fade = item.get("duration", 0)

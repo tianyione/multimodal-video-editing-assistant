@@ -9,6 +9,7 @@ from typing import Any
 from backend.app.domain.edit_script import EditScript
 from backend.app.services.edit_validation import validate_edit_script
 from backend.app.services.media_tools import probe_media
+from backend.app.services.pause_edit import find_pauses, kept_ranges, select_cuts
 
 
 class EditCompileError(ValueError):
@@ -91,9 +92,27 @@ def compile_edit_script(
         target = target.with_suffix(f".{export_format}")
 
     subtitle = next((item for item in script.clips if item.get("op") == "SUBTITLE"), None)
-    delete_silence = any(item.get("op") == "DELETE_SILENCE" for item in script.clips)
+    pause = next((item for item in script.clips if item.get("op") == "DELETE_SILENCE"), None)
     resolution = _resolution(export.get("resolution"))
     has_audio = any(item.get("codec_type") == "audio" for item in metadata.get("streams", []))
+    if pause:
+        try:
+            detected = find_pauses(source) if has_audio and "cuts" not in pause else ()
+            pieces = []
+            for n, (start, end) in enumerate(ranges, 1):
+                gaps = ([(c["start"], c["end"]) for c in pause["cuts"] if c["segment"] == n]
+                        if "cuts" in pause else select_cuts(detected, start, end))
+                pieces.extend(kept_ranges(start, end, gaps))
+        except ValueError as exc:
+            raise EditCompileError(str(exc)) from exc
+        if pieces != ranges and subtitle:
+            raise EditCompileError("请在工作台导出，缩短停顿后需要按成片时间轴重排字幕")
+        if len(pieces) > 64:
+            raise EditCompileError("超过 64 个渲染片段，请分段处理")
+        if (script.target_duration_seconds is not None and
+                abs(sum(b-a for a, b in pieces) - script.target_duration_seconds) > 0.5):
+            raise EditCompileError("缩短停顿后与目标时长偏差超过 0.5 秒")
+        ranges = pieces
 
     # 单片段使用输入后的 -ss，保证时间轴精度。多片段使用 trim/concat 滤镜图。
     if len(ranges) == 1:
@@ -110,11 +129,6 @@ def compile_edit_script(
             args += ["-vf", ",".join(filters)]
         args += ["-c:v", "libx264"]
         if has_audio:
-            if delete_silence:
-                args += [
-                    "-af",
-                    "silenceremove=start_periods=1:start_duration=0.3:start_threshold=-35dB:stop_periods=-1:stop_duration=0.3:stop_threshold=-35dB",
-                ]
             args += ["-c:a", "aac"]
         else:
             args += ["-an"]
@@ -131,8 +145,6 @@ def compile_edit_script(
         if has_audio:
             audio_label = f"a{index}"
             audio_filter = f"atrim=start={start:.3f}:end={end:.3f}"
-            if delete_silence:
-                audio_filter += ",silenceremove=start_periods=1:start_duration=0.3:start_threshold=-35dB:stop_periods=-1:stop_duration=0.3:stop_threshold=-35dB"
             graph.append(f"[0:a]{audio_filter},asetpts=PTS-STARTPTS[{audio_label}]")
             audio_labels.append(f"[{audio_label}]")
     if has_audio:

@@ -40,7 +40,8 @@ def test_compile_multiple_clips_uses_concat_filter(tmp_path: Path):
     assert any("concat=n=2" in item for item in args)
 
 
-def test_compile_delete_silence_adds_audio_filter(tmp_path: Path):
+def test_compile_delete_silence_cuts_both_tracks(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("backend.app.services.edit_compiler.find_pauses", lambda _: [(0.6, 1.4)])
     source = Path("data/baseline/results/oral_01/normalized.mp4")
     target = tmp_path / "silence_removed.mp4"
     script = EditScript(
@@ -53,8 +54,10 @@ def test_compile_delete_silence_adds_audio_filter(tmp_path: Path):
         ],
     )
     args = compile_edit_script(script, source, target)
-    assert "-af" in args
-    assert any("silenceremove" in item for item in args)
+    graph = args[args.index("-filter_complex") + 1]
+    assert "[0:v]trim=start=1.400:end=2.000" in graph
+    assert "[0:a]atrim=start=1.400:end=2.000" in graph
+    assert "silenceremove" not in graph
 
 
 def test_render_edit_script_runs_ffmpeg_and_checks_output(tmp_path: Path, monkeypatch):
@@ -77,4 +80,3 @@ def test_render_edit_script_runs_ffmpeg_and_checks_output(tmp_path: Path, monkey
     assert result["duration_seconds"] == 2.5
     assert result["size_bytes"] == len(b"rendered")
     assert result["args"][-1] == str(target)
-

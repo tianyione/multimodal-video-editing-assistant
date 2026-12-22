@@ -152,6 +152,14 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
 
+    @app.post("/projects/{project_id}/timeline/inspect")
+    def inspect(project_id: str, plan: Plan):
+        with lock:
+            try:
+                return make_script(load_project(project_id), plan).to_dict()
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+
     def persist(project, script):
         store.snapshot(project, reason="before_studio_save")
         project.edit_scripts.append(script.to_dict())

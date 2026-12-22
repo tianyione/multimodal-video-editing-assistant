@@ -58,7 +58,7 @@ def probe_media(path: str | Path, *, ffprobe: str | None = None) -> dict:
             "-v",
             "error",
             "-show_entries",
-            "format=duration:stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate,channels",
+            "format=duration:stream=codec_type,codec_name,width,height,r_frame_rate,sample_rate,channels,duration",
             "-of",
             "json",
             str(path),

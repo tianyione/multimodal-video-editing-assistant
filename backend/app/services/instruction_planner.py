@@ -41,6 +41,10 @@ class Concat(StrictObject):
     duration: float = Field(ge=0, le=3)
 
 
+class DeleteSilence(StrictObject):
+    op: Literal["DELETE_SILENCE"]
+
+
 class Subtitle(StrictObject):
     op: Literal["SUBTITLE"]
     source: Literal["project"]
@@ -53,13 +57,13 @@ class Export(StrictObject):
     format: Literal["mp4"]
 
 
-Operation = Annotated[Select | Trim | Concat | Subtitle | Export, Field(discriminator="op")]
+Operation = Annotated[Select | Trim | Concat | DeleteSilence | Subtitle | Export, Field(discriminator="op")]
 
 
 class Draft(StrictObject):
     task: Literal["compose"]
     target_duration_seconds: float | None = Field(gt=0)
-    clips: list[Operation] = Field(min_length=3, max_length=67)
+    clips: list[Operation] = Field(min_length=3, max_length=68)
 
 
 class Clarify(StrictObject):
@@ -116,6 +120,7 @@ def context(project, record, lookup=None):
     if prior:
         current = {key: prior[key] for key in ("resolution", "fade", "mute", "target")}
         current["subtitles"] = prior.get("subtitles", False)
+        current["remove_pauses"] = prior.get("remove_pauses", False)
         current["segments"] = [
             {"shot": numbers.get((part["video_id"], part["shot_id"])), "source": sources[part["video_id"]],
              "start": part["start"], "end": part["end"], "label": part["label"]}
@@ -159,6 +164,9 @@ def to_plan(project, record, reply: Draft):
             raise ValueError("硬切时长应为零，交叉淡化时长应大于零")
         fade = join.duration
         index += 1
+    remove_pauses = index < len(ops) and isinstance(ops[index], DeleteSilence)
+    if remove_pauses:
+        index += 1
     subtitles = index < len(ops) and isinstance(ops[index], Subtitle)
     if subtitles:
         index += 1
@@ -166,7 +174,9 @@ def to_plan(project, record, reply: Draft):
         raise ValueError("操作顺序应为 SELECT、TRIM 成对出现，多段时 CONCAT，最后一次 EXPORT")
     export = ops[index]
     plan = Plan(instruction=record["instruction"], segments=parts, resolution=export.resolution,
-                mute=export.mute, fade=fade, target=reply.target_duration_seconds, subtitles=subtitles)
+                mute=export.mute, fade=fade, target=reply.target_duration_seconds, subtitles=subtitles,
+                keep_pauses=(record.get("current") or {}).get("keep_pauses", []),
+                remove_pauses=remove_pauses)
     make_script(project, plan)
     plan.request_id = record["id"]
     return plan
@@ -189,7 +199,8 @@ SYSTEM = """你负责把中文剪辑要求转为符合 Schema 的 JSON。镜头�
 source 是视频序号，shot 是全项目镜头编号。candidates 按相关性排序，仅供参考，不保证命中。
 只引用给定镜头。对上一版的修改须返回修改后的完整脚本，保留未要求修改的设置。
 SELECT 选镜头，TRIM 用源素材绝对秒数，每段至少 0.08 秒。多段追加一个 CONCAT，
-总时长扣除每处交叉淡化的重叠。需要烧录已有字幕时在 EXPORT 前插入 {"op":"SUBTITLE","source":"project"}。
+总时长扣除每处交叉淡化的重叠。要求缩短停顿时，选段和拼接后追加 {"op":"DELETE_SILENCE"}，由本地计算剪点。
+需要烧录已有字幕时在 EXPORT 前插入 {"op":"SUBTITLE","source":"project"}。
 最后 EXPORT。目标未指定填 null。不得提供路径或命令。
 缺少所需画面、意图不明或约束冲突时返回 clarify，避免猜测或伪造。
 例一，首镜头为 0 到 5 秒，截前两秒并静音。
