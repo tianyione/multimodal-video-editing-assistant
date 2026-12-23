@@ -6,7 +6,7 @@
 
 from dataclasses import asdict
 from functools import wraps
-from threading import RLock
+from threading import Event, RLock
 from typing import Literal
 from uuid import uuid4
 import re
@@ -45,6 +45,7 @@ def create_app(instruction_provider=None):
     task_queue = LocalTaskQueue(max_workers=1)
     lock = RLock()
     model_lock = RLock()
+    controls = {}
     export_queue = LocalTaskQueue(max_workers=1)
 
     def serialized(fn):
@@ -136,6 +137,58 @@ def create_app(instruction_provider=None):
         store.save(project)
         return {"project_id": project_id, "video": asdict(video)}
 
+    @app.post("/projects/{project_id}/videos/{video_id}/pause")
+    def pause_analysis(project_id: str, video_id: str):
+        with lock:
+            event = controls.get((project_id, video_id))
+            if event is None:
+                raise HTTPException(409, "暂无可暂停的分段处理")
+            event.set()
+        return {"status": "pausing"}
+
+    def progressive_speech(pid, vid, video, folder):
+        from backend.app.services.demand_analysis import edited, attach_text, stream
+        if os.getenv("VIDEO_ASSISTANT_RUN_ISOLATED_ASR") != "1":
+            raise ValueError("请使用工作台启动脚本启用本地识别")
+        model = os.getenv("VIDEO_ASSISTANT_ASR_MODEL", "tiny")
+        lang = video.metadata.get("speech") or os.getenv("VIDEO_ASSISTANT_ASR_LANGUAGE")
+        source = video.metadata.get("source_path") or video.source_path
+        stop = Event()
+        with lock:
+            controls[pid, vid] = stop
+
+        def publish(start, end, records):
+            with lock:
+                project, current = load_video_or_404(pid, vid)
+                if current.source_path != video.source_path:
+                    raise ValueError("来源已更改")
+                if edited(current) and not current.metadata.get("speech_until"):
+                    raise ValueError("已有人工字幕，保留当前版本")
+                if current.metadata.get("speech_until", 0) >= end:
+                    return
+                prior = [c for c in current.subtitles if c.start_seconds < start]
+                edge = max(start, prior[-1].end_seconds if prior else 0)
+                current.subtitles = prior + [
+                    Subtitle(f"block_{start}_{i}", c["text"], max(edge, c["start"]), c["end"], words=c["words"])
+                    for i,c in enumerate(records) if c["end"] > edge]
+                current.metadata.update(speech_until=end, asr_model=Path(model).name, asr_language=lang,
+                                        asr_status="partial" if end < video.duration_seconds else "success_isolated_environment",
+                                        analysis_mode="speech", asr_error=None)
+                current.metadata.pop("analysis_error", None)
+                attach_text(current)
+                store.save(project)
+        try:
+            if not video.metadata.get("speech_until") and (edited(video) or video.subtitles):
+                raise ValueError("已有完整转写或人工字幕，保留当前版本")
+            stream(source, video.duration_seconds, folder, model, None if lang == "auto" else lang, publish, stop)
+            with lock:
+                _, current = load_video_or_404(pid, vid)
+                return dict(asr_status=current.metadata.get("asr_status"), paused=stop.is_set(),
+                            subtitle_count=len(current.subtitles), speech_until=current.metadata.get("speech_until",0))
+        finally:
+            with lock:
+                controls.pop((pid,vid), None)
+
     @app.post("/projects/{project_id}/videos/{video_id}/process")
     def process_project_video(project_id: str, video_id: str, mode: Literal["full", "speech", "visual"] = "full"):
         from backend.app.services.demand_analysis import speech_only, commit_video
@@ -147,6 +200,8 @@ def create_app(instruction_provider=None):
             try:
                 if mode == "speech":
                     folder = processed_root / project_id / video_id / "speech" / uuid4().hex
+                    if (video.duration_seconds or 0) > 60 and video.metadata.get("has_audio"):
+                        return progressive_speech(project_id, video_id, video, folder.parent)
                     result = speech_only(video, folder)
                 elif mode == "visual":
                     result = process_video(project, video, processed_root, visual_only=True)
@@ -292,6 +347,7 @@ def create_app(instruction_provider=None):
         video.subtitles = imported
         sync_transcripts(video, records)
         video.metadata["asr_status"] = "imported_external_result"
+        video.metadata.pop("speech_until", None)
         store.save(project)
         return {"video_id": video_id, "status": video.metadata["asr_status"], "subtitles": [asdict(item) for item in imported]}
 

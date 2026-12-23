@@ -25,7 +25,11 @@
   <div class="status" role="status" :class="{error, busy}">
     <i></i>{{message}}
     <template v-if="source">
-      <span v-if="job">后台 · {{job.label}}</span>
+      <span v-if="speechProgress">{{speechProgress}}</span>
+      <template v-if="job">
+        <span>后台 · {{job.label}}</span>
+        <button v-if="job.mode==='speech' && video(job.video)?.duration_seconds>60" @click="pauseAnalysis">暂停</button>
+      </template>
       <template v-else>
         <select v-model="analysisMode" aria-label="当前素材分析方式">
           <option value="speech">仅语音</option><option value="visual">仅画面</option><option value="full">完整分析</option>

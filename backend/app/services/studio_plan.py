@@ -60,6 +60,8 @@ def make_script(project, plan: Plan) -> EditScript:
             raise ValueError(f"第 {i} 段素材未完成分析，请先处理视频")
         if part.shot_id and not any(s.shot_id == part.shot_id for s in video.shots):
             raise ValueError(f"第 {i} 段镜头已失效，请重新选择")
+        if plan.subtitles and video.metadata.get("asr_status") == "partial" and part.end > video.metadata["speech_until"]:
+            raise ValueError("选段超出已转写范围，请等待后续字幕或取消烧录")
         length = part.end - part.start
         if length < 0.08 - 1e-6 or part.end > video.duration_seconds + 1e-6:
             raise ValueError(f"第 {i} 段请在 0 到 {video.duration_seconds:.3f} 秒内选取至少 0.08 秒")
@@ -341,6 +343,8 @@ def parse_instruction(project, instruction, lookup):
     elif len(ready) == 1 and re.match(r"^(?:请|帮我|把|截取|取|视频|素材|的)*(?:开头|结尾|前|后|最后)\d+(?:\.\d+)?秒", text) and not visual_prompt(text):
         append(ready[0])
     else:
+        if re.search("所有|全部|最后一次|每次", text) and any(v.metadata.get("asr_status") == "partial" for v in ready):
+            raise ValueError("转写尚未完成，暂时只能在已处理范围内搜索，不能确定全部或最后一次")
         if not shots and not any(v.subtitles for v in ready):
             raise ValueError("当前仅可按时间剪辑，检索内容请先分析素材")
         _select_topics(text, shots, lookup, parts, append, protected, ready)

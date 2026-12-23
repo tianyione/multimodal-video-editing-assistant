@@ -21,7 +21,7 @@ header select {max-width:260px}
 a {text-decoration:none}
 small,.subtle,label,summary,.caption,.times {color:var(--dim);font-size:12px;font-weight:400}
 .desktop,.subtle {margin:0 8px}
-.status {font-size:13px;color:#c7d0dd;min-height:46px;padding:10px 22px;overflow-wrap:anywhere}
+.status {flex-wrap:wrap;font-size:13px;color:#c7d0dd;min-height:46px;padding:10px 22px;overflow-wrap:anywhere}
 .status i {background:var(--accent);width:7px;height:7px;border-radius:50%;flex-shrink:0}
 .status.error {color:#ffb1a7}
 .error i {background:#ff917f}

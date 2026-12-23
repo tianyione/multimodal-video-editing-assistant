@@ -16,11 +16,11 @@ def format_srt_time(seconds: float) -> str:
     return f"{hours:02d}:{minutes:02d}:{seconds_part:02d},{millis:03d}"
 
 
-def transcribe_to_srt(audio_or_video: str | Path, model_name: str = "tiny", language: str | None = None) -> tuple[list[dict], str]:
+def transcribe_to_srt(audio_or_video: str | Path, model_name: str = "tiny", language: str | None = None, *, loaded_model=None) -> tuple[list[dict], str]:
     from backend.app.services.subtitle_pipeline import split_word_timestamps
     from faster_whisper import WhisperModel
 
-    model = WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=4, num_workers=1)
+    model = loaded_model or WhisperModel(model_name, device="cpu", compute_type="int8", cpu_threads=4, num_workers=1)
     segments, info = model.transcribe(
         str(audio_or_video),
         language=language,

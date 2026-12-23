@@ -1,0 +1,86 @@
+"""按原片时间分块解码，缓存原始词，展示字幕与校订独立。"""
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from backend.app.services.artifact_contracts import sha256_file, stable_hash, write_json
+from backend.app.services.media_tools import run_ffmpeg
+from backend.app.services.stage_cache import asr_version
+from backend.app.services.subtitle_pipeline import split_word_timestamps
+
+
+def windows(duration, first=30, size=120):
+    start = 0
+    while start < duration:
+        end = min(duration, start + (size if start else first))
+        if duration-end < 5:
+            end = duration
+        yield start, end, max(0, start-2), min(duration, end+2)
+        start = end
+
+
+def global_words(records, left, start, end):
+    for record in records:
+        for word in record.get("words") or [dict(word=record["text"], start=record["start"], end=record["end"])]:
+            a, b = round(left + word["start"], 4), round(left + word["end"], 4)
+            if start <= (a+b)/2 < end:
+                yield dict(word=word["word"], start=max(a, start), end=min(b, end))
+
+
+def cached(path):
+    try:
+        obj = json.loads(path.read_text(encoding="utf8"))
+        if stable_hash(obj["records"]) == obj["hash"]:
+            return obj["records"]
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def stream(source, duration, directory, model, lang, publish, stop, size=120):
+    worker = Path(__file__).resolve().parents[3]/"scripts"/"speech_blocks.py"
+    env_python = Path(sys.prefix)/"envs"/"video-assistant-asr"/"python.exe"
+    command = ([str(env_python)] if env_python.exists() else
+               ["conda", "run", "--no-capture-output", "-n", "video-assistant-asr", "python"])
+    version = stable_hash([sha256_file(source), asr_version(model, lang), sha256_file(worker),
+                           sha256_file(__file__)])
+    folder = directory / version
+    folder.mkdir(parents=True, exist_ok=True)
+    proc = None
+    try:
+        for start, end, left, right in windows(duration, size=size):
+            if stop.is_set():
+                return
+            block = folder / f"{start}-{end}-{right}.json"
+            records = cached(block)
+            if records is None:
+                if proc is None:
+                    proc = subprocess.Popen([*command, "-u", str(worker), model], stdin=subprocess.PIPE,
+                                            stdout=subprocess.PIPE, text=True, encoding="utf8",
+                                            env=dict(os.environ, PYTHONUTF8="1", NO_PROXY="localhost,127.0.0.1",
+                                                     no_proxy="localhost,127.0.0.1"))
+                audio, tmp = folder/"slice.wav", folder/"raw.json"
+                run_ffmpeg(["-y","-accurate_seek","-ss",str(left),"-t",str(right-left),"-i",str(source),
+                            "-map","0:a:0","-vn","-af","aresample=16000:async=1:first_pts=0",
+                            "-ac","1","-ar","16000",str(audio)])
+                proc.stdin.write(json.dumps([str(audio), str(tmp), lang])+"\n")
+                proc.stdin.flush()
+                if proc.stdout.readline().strip() != "block ready":
+                    raise RuntimeError("隔离语音进程中断，已保留完成的分段")
+                records = json.loads(tmp.read_text(encoding="utf8"))
+                write_json(block, {"records":records, "hash":stable_hash(records)})
+                audio.unlink(missing_ok=True)
+                tmp.unlink(missing_ok=True)
+            publish(start, end, split_word_timestamps(global_words(records, left, start, end)))
+    finally:
+        if proc:
+            proc.stdin.close()
+            try:
+                proc.wait(timeout=8)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+            proc.stdout.close()

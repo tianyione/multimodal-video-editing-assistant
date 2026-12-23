@@ -30,6 +30,10 @@ Vue.createApp({
   computed: {
     project() { return this.projects.find(p => p.project_id === this.pid); },
     videos() { return this.project?.videos || []; },
+    speechProgress() {
+      const v=this.video(this.job?.video) || this.source;
+      return v?.metadata.speech_until ? "已转写至 "+this.time(v.metadata.speech_until)+" / "+this.time(v.duration_seconds) : "";
+    },
     job() { return this.analyses[this.pid]; },
     pending() { return this.videos.filter(v => v.status !== "success"); },
     ready() { return this.videos.length > 0; },
@@ -167,14 +171,20 @@ Vue.createApp({
         this.message = this.help();
       });
     },
+    pauseAnalysis() {
+      this.run(async()=>{
+        await api(this.base+"/videos/"+this.job.video+"/pause",{});
+        this.message="当前分段结束后暂停，重新分析可继续";
+      });
+    },
     async analyze() {
-      const id=this.pid, mode=this.analysisMode;
+      const id=this.pid, mode=this.analysisMode, video=this.source?.video_id;
       if(this.job || !this.source) return;
       this.analyses[id]={label:"正在排队"};
       try {
         const url=this.base+"/videos/"+this.source.video_id+"/process/async?mode="+mode;
         const task=await api(url,{});
-        await this.follow(id,{task_id:task.task_id,mode,video:this.source?.video_id});
+        await this.follow(id,{task_id:task.task_id,mode,video});
       } catch(e) {
         if(id===this.pid) {this.message=e.message; this.error=true;}
       } finally {delete this.analyses[id];}
@@ -191,7 +201,7 @@ Vue.createApp({
           if(task.status==="success") {
             if(id===this.pid) {
               this.results=null;
-              this.message=task.result.asr_status==="skipped_no_audio"?"没有音轨，仍可剪辑画面":"后台任务完成，可检索或继续剪辑";
+              this.message=task.result.paused?"已暂停，重新分析可继续":task.result.asr_status==="skipped_no_audio"?"没有音轨，仍可剪辑画面":"后台任务完成，可检索或继续剪辑";
             }
             break;
           }
@@ -360,6 +370,15 @@ Vue.createApp({
       });
     },
     generate() {
+      const v=this.videos.length===1 && this.videos[0];
+      const text=this.instruction.trim();
+      if(v && !this.job && v.metadata.has_audio && !v.subtitles.length &&
+         /对白|发言|谈到|提到|说到|讲到|对话/.test(text) && v.metadata.asr_status!=="success_isolated_environment") {
+        this.analysisMode="speech";
+        this.message="正在按需转写，已有字幕可随时检索，完成后请重新生成方案";
+        this.analyze();
+        return;
+      }
       this.run(async () => {
         this.message = "正在解析要求，检索候选镜头并校验时间…";
         this.restore(await api(this.base+"/plan",this.instructionBody()));

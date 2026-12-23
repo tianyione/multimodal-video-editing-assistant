@@ -5,6 +5,7 @@ from pathlib import Path
 
 from backend.app.domain.models import Subtitle
 from backend.app.services.isolated_asr import run_isolated_asr
+from backend.app.services.speech_blocks import stream
 from backend.app.services.media_tools import run_ffmpeg
 from backend.app.services.project_pipeline import assign_transcripts_to_shots
 
@@ -55,6 +56,8 @@ def commit_video(latest, computed, previous, mode):
                                   if k.startswith("asr_") or k == "subtitle_edit_status"})
         if latest.subtitles != previous or edited(latest):
             attach_text(computed)
+    if mode == "full" and not edited(latest):
+        computed.metadata.pop("speech_until", None)
     computed.metadata["analysis_mode"] = mode
     computed.metadata.pop("analysis_error", None)
     return computed
