@@ -349,8 +349,9 @@ def parse_instruction(project, instruction, lookup):
     elif len(ready) == 1 and re.match(r"^(?:请|帮我|把|截取|取|视频|素材|的)*(?:开头|结尾|前|后|最后)\d+(?:\.\d+)?秒", text) and not visual_prompt(text):
         append(ready[0])
     else:
-        if re.search("所有|全部|最后一次|每次", text) and any(v.metadata.get("asr_status") == "partial" for v in ready):
-            raise ValueError("转写尚未完成，暂时只能在已处理范围内搜索，不能确定全部或最后一次")
+        if re.search("所有|全部|最后一次|每次", text) and any(
+                v.metadata.get("visual_status") == "partial" or v.metadata.get("asr_status") == "partial" for v in ready):
+            raise ValueError("分析尚未完成，暂时只能在已处理范围内搜索，不能确定全部或最后一次")
         if not shots and not any(v.subtitles for v in ready):
             raise ValueError("当前仅可按时间剪辑，检索内容请先分析素材")
         _select_topics(text, shots, lookup, parts, append, protected, ready)

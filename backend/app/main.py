@@ -189,6 +189,50 @@ def create_app(instruction_provider=None):
             with lock:
                 controls.pop((pid,vid), None)
 
+    def progressive_visual(pid, vid, video):
+        from backend.app.services.demand_analysis import attach_text
+        from backend.app.services.visual_blocks import visual_stream
+        from backend.app.services.video_type import classify_video_type
+        folder = processed_root / pid / vid / "visual" / uuid4().hex
+        stop = Event()
+        with lock:
+            controls[pid,vid] = stop
+
+        def publish(end, shots, paths):
+            with lock:
+                project, current = load_video_or_404(pid, vid)
+                if current.source_path != video.source_path:
+                    raise ValueError("来源已更改")
+                complete = end >= video.duration_seconds
+                if current.metadata.get("visual_until",0) > end or (
+                        not complete and current.shots and not current.metadata.get("visual_until")):
+                    return
+                current.shots = shots
+                current.metadata.update(visual_until=end, visual_status="complete" if complete else "partial",
+                                        analysis_mode="visual", clip_status="disabled")
+                for field in ("clip_image_index_path","clip_text_index_path","clip_index_metadata_path",
+                              "shots_path","analysis_error","clip_text_stale"):
+                    current.metadata.pop(field,None)
+                current.metadata.update(paths)
+                if shots:
+                    from backend.app.services.shot_pipeline import save_shots
+                    current.metadata["shots_path"] = str(save_shots(shots, folder/f"confirmed-{len(shots)}.json"))
+                if current.subtitles != video.subtitles:
+                    attach_text(current)
+                kind = classify_video_type(has_audio=current.metadata.get("has_audio", False),
+                                          descriptions=[s.description or "" for s in shots],
+                                          transcript=" ".join(c.text for c in current.subtitles))
+                current.metadata.update(video_type=kind["label"], video_type_method=kind["method"],
+                                        video_type_confidence=kind["confidence"])
+                if complete:
+                    current.status = TaskStatus.SUCCESS
+                store.save(project)
+        try:
+            return visual_stream(video, folder, publish, stop)
+        finally:
+            with lock:
+                controls.pop((pid,vid),None)
+
     @app.post("/projects/{project_id}/videos/{video_id}/process")
     def process_project_video(project_id: str, video_id: str, mode: Literal["full", "speech", "visual"] = "full"):
         from backend.app.services.demand_analysis import speech_only, commit_video
@@ -198,6 +242,15 @@ def create_app(instruction_provider=None):
                 previous = video.subtitles[:]
                 source = video.source_path
             try:
+                if (video.duration_seconds or 0)>90 and mode in ("visual","full"):
+                    if mode == "full" and video.metadata.get("has_audio") and (
+                            not video.subtitles or video.metadata.get("asr_status")=="partial"):
+                        folder = processed_root/project_id/video_id/"speech"
+                        result = progressive_speech(project_id,video_id,video,folder)
+                        if result.get("paused"):
+                            return result
+                        _,video = load_video_or_404(project_id,video_id)
+                    return progressive_visual(project_id, video_id, video)
                 if mode == "speech":
                     folder = processed_root / project_id / video_id / "speech" / uuid4().hex
                     if (video.duration_seconds or 0) > 60 and video.metadata.get("has_audio"):
@@ -460,7 +513,12 @@ def create_app(instruction_provider=None):
         ):
             from backend.app.services.clip_embedding import build_clip_provider
             try:
-                result = search_project(project, query, limit, category, provider or build_clip_provider())
+                if not model_lock.acquire(blocking=False):
+                    return search_project(project, query, limit, category)
+                try:
+                    result = search_project(project, query, limit, category, provider or build_clip_provider())
+                finally:
+                    model_lock.release()
                 clip_provider_error = None
                 return result
             except (OSError, RuntimeError, ValueError) as exc:

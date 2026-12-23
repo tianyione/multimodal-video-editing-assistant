@@ -42,6 +42,13 @@ def build_faiss_index(frame_paths: list[str | Path], index_path: str | Path) -> 
     return target
 
 
+def image_batches(provider, frame_paths):
+    """在预处理图片前切批，限制内存中的浮点图像张量数量。"""
+    size = min(8, max(1, getattr(provider, "batch_size", 8)))
+    batches = [provider.encode_images(frame_paths[i:i+size]) for i in range(0,len(frame_paths),size)]
+    return _normalise_for_faiss(np.vstack(batches))
+
+
 def build_clip_indices(
     frame_paths: Sequence[str | Path],
     text_records: Sequence[str],
@@ -63,7 +70,7 @@ def build_clip_indices(
     if len(ids) != len(frame_paths):
         raise ValueError("record_ids 数量必须与代表帧数量一致")
 
-    image_vectors = _normalise_for_faiss(embedding_provider.encode_images(frame_paths))
+    image_vectors = image_batches(embedding_provider, frame_paths)
     text_vectors = _normalise_for_faiss(embedding_provider.encode_texts(text_records))
     if image_vectors.shape != text_vectors.shape:
         raise ValueError(f"图像和文本向量形状不一致：{image_vectors.shape} / {text_vectors.shape}")

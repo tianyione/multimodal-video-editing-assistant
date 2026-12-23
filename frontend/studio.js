@@ -32,7 +32,9 @@ Vue.createApp({
     videos() { return this.project?.videos || []; },
     speechProgress() {
       const v=this.video(this.job?.video) || this.source;
-      return v?.metadata.speech_until ? "已转写至 "+this.time(v.metadata.speech_until)+" / "+this.time(v.duration_seconds) : "";
+      if (!v) return "";
+      const m=v.metadata;
+      return [m.speech_until && "语音 "+this.time(m.speech_until),m.visual_until && "画面 "+this.time(m.visual_until)].filter(Boolean).join(" · ")+(m.speech_until||m.visual_until ? " / "+this.time(v.duration_seconds) : "");
     },
     job() { return this.analyses[this.pid]; },
     pending() { return this.videos.filter(v => v.status !== "success"); },
@@ -83,8 +85,9 @@ Vue.createApp({
     video(id) { return this.videos.find(v => v.video_id === id); },
     cover(p) { return this.shots.find(s => s.video_id === p.video_id && (p.shot_id ? s.shot_id === p.shot_id : s.end > p.start)); },
     time(t) {
-      const ticks = Math.round(t*10);
-      return Math.floor(ticks/600)+":"+String(Math.floor(ticks/10)%60).padStart(2,"0")+"."+ticks%10;
+      const ticks = Math.round(t*10), minutes = Math.floor(ticks/600);
+      const prefix = minutes<60 ? String(minutes) : Math.floor(minutes/60)+":"+String(minutes%60).padStart(2,"0");
+      return prefix+":"+String(Math.floor(ticks/10)%60).padStart(2,"0")+"."+ticks%10;
     },
     frame(s) { return this.base+"/videos/"+s.video_id+"/frames/"+s.shot_id; },
     async run(action) {
@@ -372,6 +375,13 @@ Vue.createApp({
     generate() {
       const v=this.videos.length===1 && this.videos[0];
       const text=this.instruction.trim();
+      if(v && !this.job && !v.shots.length && !/对白|发言|对话|提到/.test(text) &&
+         /镜头|画面|空镜/.test(text) && !/到.*秒|[:：]|分钟/.test(text)) {
+        this.analysisMode="visual";
+        this.message="已启动画面分析，可先浏览已发布的镜头，再生成方案";
+        this.analyze();
+        return;
+      }
       if(v && !this.job && v.metadata.has_audio && !v.subtitles.length &&
          /对白|发言|谈到|提到|说到|讲到|对话/.test(text) && v.metadata.asr_status!=="success_isolated_environment") {
         this.analysisMode="speech";

@@ -28,7 +28,7 @@
       <span v-if="speechProgress">{{speechProgress}}</span>
       <template v-if="job">
         <span>后台 · {{job.label}}</span>
-        <button v-if="job.mode==='speech' && video(job.video)?.duration_seconds>60" @click="pauseAnalysis">暂停</button>
+        <button v-if="video(job.video)?.duration_seconds>(job.mode==='speech'?60:90)" @click="pauseAnalysis">暂停</button>
       </template>
       <template v-else>
         <select v-model="analysisMode" aria-label="当前素材分析方式">
