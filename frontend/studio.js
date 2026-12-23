@@ -34,7 +34,9 @@ Vue.createApp({
       const v=this.video(this.job?.video) || this.source;
       if (!v) return "";
       const m=v.metadata;
-      return [m.speech_until && "语音 "+this.time(m.speech_until),m.visual_until && "画面 "+this.time(m.visual_until),m.speech_recovery_ranges?.length && "补识别 "+m.speech_recovery_ranges.length+" 条待复听"].filter(Boolean).join(" · ")+(m.speech_until||m.visual_until ? " / "+this.time(v.duration_seconds) : "");
+      const speech=m.speech_ranges?.length ? "语音 "+m.speech_ranges.map(([a,b])=>this.time(a)+"–"+this.time(b)).join("、") :
+        m.speech_until && "语音 "+this.time(m.speech_until);
+      return [speech,m.visual_until && "画面 "+this.time(m.visual_until),m.speech_recovery_ranges?.length && "补识别 "+m.speech_recovery_ranges.length+" 条待复听"].filter(Boolean).join(" · ")+(speech||m.visual_until ? " / "+this.time(v.duration_seconds) : "");
     },
     job() { return this.analyses[this.pid]; },
     pending() { return this.videos.filter(v => v.status !== "success"); },
@@ -206,7 +208,7 @@ Vue.createApp({
               this.results=null;
               this.message=task.result.paused?"已暂停，重新分析可继续":task.result.asr_status==="skipped_no_audio"?"没有音轨，仍可剪辑画面":"后台任务完成，可检索或继续剪辑";
             }
-            break;
+            return task.result;
           }
           await new Promise(resolve=>setTimeout(resolve,1500));
         }
@@ -372,9 +374,28 @@ Vue.createApp({
         }
       });
     },
-    generate() {
+    async prepareRange(video) {
+      const id=this.pid, original=this.instruction, plan=JSON.stringify(this.plan);
+      this.analyses[id]={label:"核对字幕区间",video};
+      try {
+        const task=await api(this.base+"/plan/prepare",this.instructionBody());
+        if(task.task_id) {
+          this.message="正在转写指定时间段，仍可按时间剪辑";
+          const result=await this.follow(id,{task_id:task.task_id,mode:"speech",video});
+          if(result.paused) return;
+        }
+        if(this.pid===id && this.instruction===original && JSON.stringify(this.plan)===plan) this.generate(true);
+      } catch(e) {
+        if(this.pid===id) {this.error=true;this.message=e.message;}
+      } finally {delete this.analyses[id];}
+    },
+    generate(prepared=false) {
       const v=this.videos.length===1 && this.videos[0];
       const text=this.instruction.trim();
+      if(prepared!==true && v && !this.job && /字幕/.test(text) && /到|至|[-~—]|开始/.test(text) && /\d/.test(text)) {
+        this.prepareRange(v.video_id);
+        return;
+      }
       if(v && !this.job && !v.shots.length && !/对白|发言|对话|提到/.test(text) &&
          /镜头|画面|空镜/.test(text) && !/到.*秒|[:：]|分钟/.test(text)) {
         this.analysisMode="visual";

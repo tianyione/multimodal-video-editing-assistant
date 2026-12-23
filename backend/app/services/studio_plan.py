@@ -2,7 +2,6 @@
 
 import re
 
-from backend.app.services.timecode import normalize_times
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -12,6 +11,8 @@ from backend.app.services.content_selection import duplicate_visual, fingerprint
 from backend.app.services.edit_validation import validate_edit_script
 from backend.app.services.pause_edit import collapse_time, find_pauses, select_cuts
 from backend.app.services.subtitle_pipeline import timeline_subtitles
+from backend.app.services.speech_ranges import coverage, missing
+from backend.app.services.timecode import normalize_times
 
 
 class Segment(BaseModel):
@@ -60,7 +61,8 @@ def make_script(project, plan: Plan) -> EditScript:
             raise ValueError(f"第 {i} 段素材未完成分析，请先处理视频")
         if part.shot_id and not any(s.shot_id == part.shot_id for s in video.shots):
             raise ValueError(f"第 {i} 段镜头已失效，请重新选择")
-        if plan.subtitles and video.metadata.get("asr_status") == "partial" and part.end > video.metadata["speech_until"]:
+        if plan.subtitles and video.metadata.get("asr_status") == "partial" and any(
+                missing(coverage(video), part.start, part.end)):
             raise ValueError("选段超出已转写范围，请等待后续字幕或取消烧录")
         length = part.end - part.start
         if length < 0.08 - 1e-6 or part.end > video.duration_seconds + 1e-6:
@@ -261,7 +263,7 @@ def _select_topics(text, shots, lookup, parts, append, protected, videos):
                 protected.add(id(copy))
 
 
-def parse_instruction(project, instruction, lookup):
+def parse_instruction(project, instruction, lookup, *, defer_captions=False):
     text = instruction.strip().lower()
     if not text or len(text) > 500:
         raise ValueError("请输入 1 至 500 字的剪辑要求")
@@ -284,7 +286,7 @@ def parse_instruction(project, instruction, lookup):
     text = caption.sub("", text)
     if remove_pauses and not text.strip("，,。 "):
         text = "所有视频"
-    if subtitles and not any(v.subtitles for v in ready):
+    if subtitles and not defer_captions and not any(v.subtitles for v in ready):
         raise ValueError("当前素材没有字幕，请先生成或添加字幕")
     if re.search(r"上一版|刚才|上次|如果|要是|别出现|排除|避开|不要(?:出现|人物|人脸)|比.+(?:多|少|长|短)|缩短|延长", text):
         raise ValueError("这条要求包含条件、相对时长或上下文修改，建议使用「请助手代拟」并保留当前时间轴。")
@@ -355,6 +357,8 @@ def parse_instruction(project, instruction, lookup):
         if not shots and not any(v.subtitles for v in ready):
             raise ValueError("当前仅可按时间剪辑，检索内容请先分析素材")
         _select_topics(text, shots, lookup, parts, append, protected, ready)
+    if defer_captions and (not ranges or len(ranges) != 1 or not subtitles):
+        raise ValueError("请指定单一字幕区间")
     if not parts:
         raise ValueError("请指定场景、镜头编号或裁剪区间")
     if ranges:

@@ -146,7 +146,8 @@ def create_app(instruction_provider=None):
             event.set()
         return {"status": "pausing"}
 
-    def progressive_speech(pid, vid, video, folder):
+    def progressive_speech(pid, vid, video, folder, interval=None):
+        from backend.app.services.speech_ranges import append_block, coverage, missing
         from backend.app.services.demand_analysis import edited, attach_text, stream
         if os.getenv("VIDEO_ASSISTANT_RUN_ISOLATED_ASR") != "1":
             raise ValueError("请使用工作台启动脚本启用本地识别")
@@ -162,31 +163,27 @@ def create_app(instruction_provider=None):
                 project, current = load_video_or_404(pid, vid)
                 if current.source_path != video.source_path:
                     raise ValueError("来源已更改")
-                if edited(current) and not current.metadata.get("speech_until"):
+                if edited(current) and not coverage(current):
                     raise ValueError("已有人工字幕，保留当前版本")
-                if current.metadata.get("speech_until", 0) >= end:
+                if not any(missing(coverage(current), start, end)):
                     return
-                prior = [c for c in current.subtitles if c.start_seconds < start]
-                edge = max(start, prior[-1].end_seconds if prior else 0)
-                current.subtitles = prior + [
-                    Subtitle(f"block_{start}_{i}", c["text"], max(edge, c["start"]), c["end"], words=c["words"])
-                    for i,c in enumerate(records) if c["end"] > edge]
-                review = current.metadata.setdefault("speech_recovery_ranges", [])
-                review.extend([c["start"], c["end"]] for c in records if c.get("recovered"))
-                current.metadata.update(speech_until=end, asr_model=Path(model).name, asr_language=lang,
-                                        asr_status="partial" if end < video.duration_seconds else "success_isolated_environment",
+                append_block(current, start, end, records)
+                current.metadata.update(asr_model=Path(model).name, asr_language=lang,
                                         analysis_mode="speech", asr_error=None)
                 current.metadata.pop("analysis_error", None)
                 attach_text(current)
                 store.save(project)
         try:
-            if not video.metadata.get("speech_until") and (edited(video) or video.subtitles):
+            if not coverage(video) and (edited(video) or video.subtitles):
                 raise ValueError("已有完整转写或人工字幕，保留当前版本")
-            stream(source, video.duration_seconds, folder, model, None if lang == "auto" else lang, publish, stop)
+            if interval is None or any(missing(coverage(video), *interval)):
+                options = {"interval": interval} if interval else {}
+                stream(source, video.duration_seconds, folder, model, None if lang == "auto" else lang, publish, stop, **options)
             with lock:
                 _, current = load_video_or_404(pid, vid)
                 return dict(asr_status=current.metadata.get("asr_status"), paused=stop.is_set(),
-                            subtitle_count=len(current.subtitles), speech_until=current.metadata.get("speech_until",0))
+                            subtitle_count=len(current.subtitles), speech_ranges=coverage(current),
+                            speech_until=current.metadata.get("speech_until",0))
         finally:
             with lock:
                 controls.pop((pid,vid), None)
@@ -244,9 +241,9 @@ def create_app(instruction_provider=None):
                 previous = video.subtitles[:]
                 source = video.source_path
             try:
-                if (video.duration_seconds or 0)>90 and mode in ("visual","full"):
+                if ((video.duration_seconds or 0) > 90 or video.metadata.get("speech_ranges")) and mode in ("visual", "full"):
                     if mode == "full" and video.metadata.get("has_audio") and (
-                            not video.subtitles or video.metadata.get("asr_status")=="partial"):
+                            not video.subtitles or video.metadata.get("asr_status") == "partial"):
                         folder = processed_root/project_id/video_id/"speech"
                         result = progressive_speech(project_id,video_id,video,folder)
                         if result.get("paused"):
@@ -255,7 +252,7 @@ def create_app(instruction_provider=None):
                     return progressive_visual(project_id, video_id, video)
                 if mode == "speech":
                     folder = processed_root / project_id / video_id / "speech" / uuid4().hex
-                    if (video.duration_seconds or 0) > 60 and video.metadata.get("has_audio"):
+                    if ((video.duration_seconds or 0) > 60 or video.metadata.get("speech_ranges")) and video.metadata.get("has_audio"):
                         return progressive_speech(project_id, video_id, video, folder.parent)
                     result = speech_only(video, folder)
                 elif mode == "visual":
@@ -279,16 +276,58 @@ def create_app(instruction_provider=None):
             return result
 
     @app.post("/projects/{project_id}/videos/{video_id}/process/async", status_code=202)
-    def process_project_video_async(project_id: str, video_id: str, mode: Literal["full", "speech", "visual"] = "full"):
+    def process_project_video_async(project_id: str, video_id: str,
+                                    mode: Literal["full", "speech", "visual"] = "full",
+                                    start_seconds: float | None = None, end_seconds: float | None = None):
         """把媒体处理加入单 worker 队列，立即返回任务编号。"""
 
-        load_video_or_404(project_id, video_id)
+        _, video = load_video_or_404(project_id, video_id)
+        interval = None
+        if start_seconds is not None or end_seconds is not None:
+            if (mode != "speech" or start_seconds is None or end_seconds is None
+                    or not 0 <= start_seconds < end_seconds <= (video.duration_seconds or 0)
+                    or end_seconds - start_seconds < .08 - 1e-6):
+                raise HTTPException(422, "仅语音任务可指定有效的起止区间")
+            if not video.metadata.get("has_audio"):
+                raise HTTPException(422, "当前素材没有音轨")
+            interval = (start_seconds, end_seconds)
 
         def run_task():
+            if interval:
+                with model_lock:
+                    _, latest = load_video_or_404(project_id, video_id)
+                    if latest.source_path != video.source_path:
+                        raise ValueError("来源已更改")
+                    folder = processed_root / project_id / video_id / "speech"
+                    return progressive_speech(project_id, video_id, latest, folder, interval=interval)
             return process_project_video(project_id, video_id, mode)
 
         task = task_queue.submit(f"process_video:{project_id}:{video_id}", run_task)
         return {"task_id": task.task_id, "status": task.status, "progress": task.progress, "task_type": task.task_type}
+
+    @app.post("/projects/{project_id}/plan/prepare")
+    def prepare_caption_range(project_id: str, payload: dict):
+        """只为显式单区间补转写，其他指令继续走常规计划。"""
+        from backend.app.services.speech_ranges import coverage, missing
+        from backend.app.services.studio_plan import parse_instruction, make_script
+        project = load_project_or_404(project_id)
+        if len(project.videos) != 1:
+            return {}
+        video = project.videos[0]
+        if video.metadata.get("asr_status") != "partial" and (
+                video.subtitles or video.metadata.get("asr_status") in
+                ("success_isolated_environment", "imported_external_result")):
+            return {}
+        try:
+            plan = parse_instruction(project, str(payload.get("instruction", "")),
+                                     lambda query: [], defer_captions=True)
+            make_script(project, plan.model_copy(update={"subtitles": False, "remove_pauses": False}))
+        except ValueError:
+            return {}
+        part = plan.segments[0]
+        if len(plan.segments) != 1 or not any(missing(coverage(video), part.start, part.end)):
+            return {}
+        return process_project_video_async(project_id, video.video_id, "speech", part.start, part.end)
 
     @app.get("/tasks/{task_id}")
     def get_task(task_id: str):
@@ -402,7 +441,8 @@ def create_app(instruction_provider=None):
         video.subtitles = imported
         sync_transcripts(video, records)
         video.metadata["asr_status"] = "imported_external_result"
-        video.metadata.pop("speech_until", None)
+        for key in ("speech_until", "speech_ranges", "speech_recovery_ranges"):
+            video.metadata.pop(key, None)
         store.save(project)
         return {"video_id": video_id, "status": video.metadata["asr_status"], "subtitles": [asdict(item) for item in imported]}
 

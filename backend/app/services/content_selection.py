@@ -7,6 +7,7 @@ import numpy as np
 
 from backend.app.services.index_pipeline import load_faiss_index
 from backend.app.services.visual_evidence import visual_evidence
+from backend.app.services.speech_ranges import coverage
 
 
 def normalize_topic(text):
@@ -94,16 +95,21 @@ def dialogue_ranges(video, query):
     key = normalize_topic("".join(query.split()))
     if len(key) < 2:
         return []
+    spans = coverage(video) or [(0, video.duration_seconds)]
+
+    def inside(a, b):
+        return next(((left, right) for left, right in spans if left <= a and b <= right), None)
+
     cues = video.subtitles
     groups = []
     for i, cue in enumerate(cues):
-        if not groups or not _continues(cues[i-1], cue):
+        if not groups or not _continues(cues[i-1], cue) or not inside(cues[i-1].start_seconds, cue.end_seconds):
             groups.append([])
         groups[-1].append(cue)
     hits = []
     for i, group in enumerate(groups):
         for a, b, anchor in _windows(group, key):
-            if hits and (a <= hits[-1][1] or (i == hits[-1][3]+1 and a-hits[-1][1] <= 2)):
+            if hits and inside(hits[-1][0], b) and (a <= hits[-1][1] or (i == hits[-1][3]+1 and a-hits[-1][1] <= 2)):
                 hits[-1][1] = max(hits[-1][1], b)
                 hits[-1][3] = i
             else:
@@ -117,7 +123,12 @@ def dialogue_ranges(video, query):
         right = min(((c.start_seconds+b)/2 for c in cues if c.start_seconds >= b), default=video.duration_seconds)
         start = a if a > selected[0].start_seconds else max(left, a-.16)
         end = b if b < selected[-1].end_seconds else min(right, b+.16)
-        end = min(end, video.metadata.get("speech_until", video.duration_seconds))
+        span = inside(a,b)
+        if not span:
+            continue
+        start, end = max(start,span[0]), min(end,span[1])
+        if end <= start:
+            continue
         text = "".join(t for t,x,y in _units(selected) if a <= (x+y)/2 < b)
         ranges.append(dict(start=round(start,3), end=round(end,3), text=text, anchor=anchor))
     return ranges

@@ -12,12 +12,13 @@ from backend.app.services.stage_cache import asr_version
 from backend.app.services.subtitle_pipeline import split_word_timestamps
 
 
-def windows(duration, first=30, size=120):
-    start = 0
-    while start < duration:
-        end = min(duration, start + (size if start else first))
-        if duration-end < 5:
-            end = duration
+def windows(duration, first=30, size=120, interval=None):
+    origin, limit = interval or (0, duration)
+    start = origin
+    while start < limit:
+        end = min(limit, start + (first if start == origin else size))
+        if limit-end < 5:
+            end = limit
         yield start, end, max(0, start-2), min(duration, end+2)
         start = end
 
@@ -40,7 +41,7 @@ def cached(path):
     return None
 
 
-def stream(source, duration, directory, model, lang, publish, stop, size=120):
+def stream(source, duration, directory, model, lang, publish, stop, size=120, interval=None):
     worker = Path(__file__).resolve().parents[3]/"scripts"/"speech_blocks.py"
     env_python = Path(sys.prefix)/"envs"/"video-assistant-asr"/"python.exe"
     command = ([str(env_python)] if env_python.exists() else
@@ -51,7 +52,7 @@ def stream(source, duration, directory, model, lang, publish, stop, size=120):
     folder.mkdir(parents=True, exist_ok=True)
     proc = None
     try:
-        for start, end, left, right in windows(duration, size=size):
+        for start, end, left, right in windows(duration, size=size, interval=interval):
             if stop.is_set():
                 return
             block = folder / f"{start}-{end}-{right}.json"
