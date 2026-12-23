@@ -104,6 +104,12 @@ def add_dialogue(rows, videos, query):
             anchor = match.pop("anchor")
             shot = next((s for s in video.shots if s.start_seconds <= anchor < s.end_seconds), None)
             if not shot:
+                key = (video.video_id, None)
+                if key not in by_id:
+                    by_id[key] = dict(video_id=video.video_id, shot_id=None, score=1,
+                                      strategy="subtitle_phrase", cue=match, ranges=[])
+                    rows.append(by_id[key])
+                by_id[key]["ranges"].append(match)
                 continue
             key = (video.video_id, shot.shot_id)
             if key not in by_id:

@@ -7,6 +7,8 @@
 from dataclasses import asdict
 from functools import wraps
 from threading import RLock
+from typing import Literal
+from uuid import uuid4
 import re
 import os
 import shutil
@@ -42,6 +44,8 @@ def create_app(instruction_provider=None):
     clip_provider_error = None
     task_queue = LocalTaskQueue(max_workers=1)
     lock = RLock()
+    model_lock = RLock()
+    export_queue = LocalTaskQueue(max_workers=1)
 
     def serialized(fn):
         @wraps(fn)
@@ -133,33 +137,52 @@ def create_app(instruction_provider=None):
         return {"project_id": project_id, "video": asdict(video)}
 
     @app.post("/projects/{project_id}/videos/{video_id}/process")
-    @serialized
-    def process_project_video(project_id: str, video_id: str):
-        project, video = load_video_or_404(project_id, video_id)
-        try:
-            result = process_video(project, video, processed_root)
-            store.save(project)
+    def process_project_video(project_id: str, video_id: str, mode: Literal["full", "speech", "visual"] = "full"):
+        from backend.app.services.demand_analysis import speech_only, commit_video
+        with model_lock:
+            with lock:
+                project, video = load_video_or_404(project_id, video_id)
+                previous = video.subtitles[:]
+                source = video.source_path
+            try:
+                if mode == "speech":
+                    folder = processed_root / project_id / video_id / "speech" / uuid4().hex
+                    result = speech_only(video, folder)
+                elif mode == "visual":
+                    result = process_video(project, video, processed_root, visual_only=True)
+                else:
+                    result = process_video(project, video, processed_root)
+            except (OSError, RuntimeError, ValueError, StopIteration, subprocess.SubprocessError) as exc:
+                with lock:
+                    current, latest = load_video_or_404(project_id, video_id)
+                    latest.metadata["analysis_error"] = str(exc)
+                    if latest.status != TaskStatus.SUCCESS and mode == "full":
+                        latest.status = TaskStatus.FAILED
+                    store.save(current)
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            with lock:
+                current, latest = load_video_or_404(project_id, video_id)
+                if latest.source_path != source:
+                    raise HTTPException(409, "来源已更改，请重新分析")
+                current.videos[current.videos.index(latest)] = commit_video(latest, video, previous, mode)
+                store.save(current)
             return result
-        except (OSError, RuntimeError, ValueError, StopIteration) as exc:
-            video.status = TaskStatus.FAILED
-            store.save(project)
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/projects/{project_id}/videos/{video_id}/process/async", status_code=202)
-    def process_project_video_async(project_id: str, video_id: str):
+    def process_project_video_async(project_id: str, video_id: str, mode: Literal["full", "speech", "visual"] = "full"):
         """把媒体处理加入单 worker 队列，立即返回任务编号。"""
 
         load_video_or_404(project_id, video_id)
 
         def run_task():
-            return process_project_video(project_id, video_id)
+            return process_project_video(project_id, video_id, mode)
 
         task = task_queue.submit(f"process_video:{project_id}:{video_id}", run_task)
         return {"task_id": task.task_id, "status": task.status, "progress": task.progress, "task_type": task.task_type}
 
     @app.get("/tasks/{task_id}")
     def get_task(task_id: str):
-        task = task_queue.get(task_id)
+        task = task_queue.get(task_id) or export_queue.get(task_id)
         if task is None:
             raise HTTPException(status_code=404, detail=f"任务不存在：{task_id}")
         return asdict(task)
@@ -490,7 +513,8 @@ def create_app(instruction_provider=None):
 
     from backend.app.studio import install_studio
     install_studio(app, data_root, store, load_project_or_404, load_video_or_404,
-                   run_search, task_queue, lock, instruction_provider)
+                   run_search, export_queue, lock, instruction_provider)
+
     frontend_dir = Path(__file__).resolve().parents[2] / "frontend"
     if frontend_dir.exists():
         app.mount("/", StaticFiles(directory=str(frontend_dir), html=True), name="frontend")

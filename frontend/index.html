@@ -24,7 +24,15 @@
   </header>
   <div class="status" role="status" :class="{error, busy}">
     <i></i>{{message}}
-    <button v-if="pending.length && !busy" @click="analyze">完整分析 {{pending.length}} 段</button>
+    <template v-if="source">
+      <span v-if="job">后台 · {{job.label}}</span>
+      <template v-else>
+        <select v-model="analysisMode" aria-label="当前素材分析方式">
+          <option value="speech">仅语音</option><option value="visual">仅画面</option><option value="full">完整分析</option>
+        </select>
+        <button :disabled="busy" @click="analyze">分析当前素材</button>
+      </template>
+    </template>
   </div>
   <main>
     <aside class="library">
@@ -74,7 +82,7 @@
       <template v-else>
       <form @submit.prevent="search" class="row search">
         <input v-model="query" placeholder="搜索画面或对白" aria-label="搜索镜头" @input="results=null">
-        <button :disabled="busy || !shots.length || !query.trim()">搜索</button>
+        <button :disabled="busy || (!shots.length && !videos.some(v=>v.subtitles.length)) || !query.trim()">搜索</button>
       </form>
       <div class="scroll">
         <button class="drop" v-if="!videos.length" @click="$refs.files.click()" :disabled="busy"
@@ -90,7 +98,7 @@
         </div>
         <article v-for="s in filtered" :key="s.video_id+s.shot_id+':'+s.start" :class="{selected:active?.video_id===s.video_id && active?.shot_id===s.shot_id}">
           <button class="thumb" @click="watch(s)" :title="name(video(s.video_id))">
-            <img loading="lazy" :src="frame(s)" alt="">
+            <img v-if="s.shot_id" loading="lazy" :src="frame(s)" alt="">
             <span>{{s.review ? '待核对 · ' : ''}}{{s.text || '镜头 '+s.number}}<small>{{name(video(s.video_id))}}</small><small>{{time(s.start)}} – {{time(s.end)}}</small></span>
           </button>
           <button class="plus" @click="add(s)" :disabled="busy" title="添加到时间轴">＋</button>

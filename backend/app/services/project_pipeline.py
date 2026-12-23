@@ -75,7 +75,7 @@ def assign_transcripts_to_shots(shots: list[Shot], records: list[dict]) -> None:
         shot.transcript = " ".join(pieces) or None
 
 
-def process_video(project: Project, video: Video, output_root: str | Path) -> dict:
+def process_video(project: Project, video: Video, output_root: str | Path, *, visual_only=False) -> dict:
     """执行归一化、双路切分、代表帧、规则描述和 FAISS 工程索引。"""
 
     started = time.perf_counter()
@@ -204,6 +204,10 @@ def process_video(project: Project, video: Video, output_root: str | Path) -> di
                       else "edited")
         asr_records = [dict(start=s.start_seconds, end=s.end_seconds, text=s.text) for s in video.subtitles]
         assign_transcripts_to_shots(shots, asr_records)
+    elif visual_only:
+        asr_status = "skipped_visual_only"
+        assign_transcripts_to_shots(shots, [dict(start=c.start_seconds, end=c.end_seconds, text=c.text)
+                                            for c in video.subtitles])
     elif has_audio:
         if os.getenv("VIDEO_ASSISTANT_RUN_ISOLATED_ASR", "0") == "1":
             try:

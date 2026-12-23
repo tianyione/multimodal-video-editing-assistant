@@ -24,12 +24,13 @@ Vue.createApp({
       projects: [], health: {}, pid: "", active: null, results: null, query: "",
       plan: blank(), instruction: "", output: null, saved: null, preview: false,
       requestId: "", captionsOpen: false, editing: null, cueQuery: "", speech: "",
-      busy: false, error: false, message: "正在打开本地工作台…"
+      analysisMode:"speech", analyses:{}, busy: false, error: false, message: "正在打开本地工作台…"
     };
   },
   computed: {
     project() { return this.projects.find(p => p.project_id === this.pid); },
     videos() { return this.project?.videos || []; },
+    job() { return this.analyses[this.pid]; },
     pending() { return this.videos.filter(v => v.status !== "success"); },
     ready() { return this.videos.length > 0; },
     versions() { return (this.project?.edit_scripts || []).filter(s => s.metadata?.plan?.segments).reverse(); },
@@ -47,6 +48,7 @@ Vue.createApp({
       if (!this.results) return this.shots;
       return this.results.flatMap(r => {
         const s = this.shots.find(s => s.video_id === r.video_id && s.shot_id === r.shot_id);
+        if (!s && r.ranges) return r.ranges.map(c=>({...c,video_id:r.video_id}));
         if (!s) return [];
         return r.ranges ? r.ranges.map(c => ({...s,...c})) : [{...s,...r.cue,review:!r.auto_select}];
       });
@@ -108,6 +110,8 @@ Vue.createApp({
       this.preview = this.error = false;
       this.active = this.shots[0] || this.whole(this.videos[0]);
       if (this.versions.length) this.restore(this.versions[0]);
+      const job=localStorage.getItem("analysis:"+id);
+      if (job && !this.job) this.follow(id,JSON.parse(job)).catch(e=>{this.message=e.message;});
       this.message = this.help();
     },
     whole(v) { return v ? {video_id:v.video_id,start:0,end:v.duration_seconds} : null; },
@@ -129,7 +133,8 @@ Vue.createApp({
     },
     async refresh() {
       const updated = await api(this.base);
-      this.projects.splice(this.projects.indexOf(this.project),1,updated);
+      const index = this.projects.findIndex(p=>p.project_id===updated.project_id);
+      if (index>=0) this.projects.splice(index,1,updated);
     },
     async wait(job) {
       localStorage.setItem("job:"+this.pid,job.task_id);
@@ -162,15 +167,37 @@ Vue.createApp({
         this.message = this.help();
       });
     },
-    analyze() { this.run(() => this.processPending()); },
-    async processPending() {
-      const pending = this.pending;
-      for (const [i,v] of pending.entries()) {
-        this.message = "分析素材 "+(i+1)+" / "+pending.length+" · "+this.name(v)+" · 正在切镜、识别语音并建立索引";
-        await this.wait(await api(this.base+"/videos/"+v.video_id+"/process/async",{}));
-        if (!this.active) this.watch(this.shots[0]);
-      }
-      this.message = this.help();
+    async analyze() {
+      const id=this.pid, mode=this.analysisMode;
+      if(this.job || !this.source) return;
+      this.analyses[id]={label:"正在排队"};
+      try {
+        const url=this.base+"/videos/"+this.source.video_id+"/process/async?mode="+mode;
+        const task=await api(url,{});
+        await this.follow(id,{task_id:task.task_id,mode,video:this.source?.video_id});
+      } catch(e) {
+        if(id===this.pid) {this.message=e.message; this.error=true;}
+      } finally {delete this.analyses[id];}
+    },
+    async follow(id,job) {
+      const key="analysis:"+id;
+      localStorage.setItem(key,JSON.stringify(job));
+      this.analyses[id]={...job,label:({speech:"转写语音",visual:"分析画面",full:"完整分析"})[job.mode]};
+      try {
+        for(;;) {
+          const task=await api("/tasks/"+job.task_id);
+          if(id===this.pid) await this.refresh();
+          if(task.status==="failed") throw Error(task.error);
+          if(task.status==="success") {
+            if(id===this.pid) {
+              this.results=null;
+              this.message=task.result.asr_status==="skipped_no_audio"?"没有音轨，仍可剪辑画面":"后台任务完成，可检索或继续剪辑";
+            }
+            break;
+          }
+          await new Promise(resolve=>setTimeout(resolve,1500));
+        }
+      } finally {localStorage.removeItem(key);delete this.analyses[id];}
     },
     watch(s) {
       this.$refs.player?.pause();

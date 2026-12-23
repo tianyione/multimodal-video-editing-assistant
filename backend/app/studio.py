@@ -28,7 +28,7 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
     def preview(project_id: str, video_id: str):
         _, video = load_video(project_id, video_id)
         base = "processed" if video.metadata.get("normalized_path") else "uploads"
-        return media(video.source_path, root / base / project_id)
+        return media(video.metadata.get("normalized_path") or video.source_path, root / base / project_id)
 
     @app.get("/projects/{project_id}/videos/{video_id}/frames/{shot_id}")
     def thumbnail(project_id: str, video_id: str, shot_id: str):
@@ -58,8 +58,9 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
         # 只有一个命中镜头时，排序不可能改变选择。保留同镜头的全部发言范围。
         rows = []
         add_dialogue(rows, project.videos, query)
-        if len(rows) == 1:
-            rows[0]["auto_select"] = True
+        if len(rows) == 1 or any(r["shot_id"] is None for r in rows):
+            for row in rows:
+                row["auto_select"] = True
             return rows
         return []
 
@@ -199,14 +200,15 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
     @app.post("/projects/{project_id}/exports", status_code=202)
     def export(project_id: str, plan: Plan):
         def run():
+            script.metadata["output"] = render_timeline(snapshot, script, exports)
             with lock:
                 project = load_project(project_id)
-                script = make_script(project, plan)
-                script.metadata["output"] = render_timeline(project, script, exports)
+                script.version = len(project.edit_scripts) + 1
                 return persist(project, script)
 
         try:
-            make_script(load_project(project_id), plan)
+            snapshot = load_project(project_id)
+            script = make_script(snapshot, plan)
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
         task = queue.submit(f"export:{project_id}", run)

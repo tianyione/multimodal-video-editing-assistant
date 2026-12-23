@@ -189,7 +189,7 @@ def _topic(clause):
     return re.sub(r"(?:的?(?:所有|全部|完整的?)?(?:镜头|画面|片段|内容|对话|对白|发言|部分|那段)|找出来|放在一起|按顺序|。|\d+(?:\.\d+)?秒)+$", "", query)
 
 
-def _select_topics(text, shots, lookup, parts, append, protected):
+def _select_topics(text, shots, lookup, parts, append, protected, videos):
     text = re.sub("不要重复|避免重复|不重复|去重", "", text)
     repeat = bool(re.search(r"重复(?:使用|播放|选取)?|允许重复", text))
     twice = bool(re.search(r"(?:播放|重复|放)(?:两|2)遍", text))
@@ -198,6 +198,7 @@ def _select_topics(text, shots, lookup, parts, append, protected):
     text = re.sub(r"(?:播放|重复|放)(?:两|2)遍|允许重复|重复(?:使用|播放|选取)?|保留完整的?(?:对话|发言|对白|语句|句子)|保留原声", "", text)
     topics = re.split(r"(?:各取|每段|每个|各截|总长|总时长|剪成|拼成(?=[约为\d])|拼接|合成|导出|制作成|，共|，使用|，加上|按(?:照)?这个顺序)", text)[0]
     catalog = {(v.video_id, s.shot_id): (v, s) for v, s in shots}
+    catalog.update({(v.video_id, None): (v, None) for v in videos})
     order = {key: i for i, key in enumerate(catalog)}
     fingerprints, origins = [], []
     for clause in re.split(r"(?:然后|接着|再|最后|以及|[、,，和+→])", topics):
@@ -226,7 +227,7 @@ def _select_topics(text, shots, lookup, parts, append, protected):
                         if overlap:
                             overlap.start, overlap.end = min(a, overlap.start), max(b, overlap.end)
                             continue
-                    part = Segment(video_id=video.video_id, shot_id=shot.shot_id, label=query[:200],
+                    part = Segment(video_id=video.video_id, shot_id=shot.shot_id if shot else None, label=query[:200],
                                    start=a, end=b)
                     parts.append(part)
                     protected.add(id(part))
@@ -342,7 +343,7 @@ def parse_instruction(project, instruction, lookup):
     else:
         if not shots and not any(v.subtitles for v in ready):
             raise ValueError("当前仅可按时间剪辑，检索内容请先分析素材")
-        _select_topics(text, shots, lookup, parts, append, protected)
+        _select_topics(text, shots, lookup, parts, append, protected, ready)
     if not parts:
         raise ValueError("请指定场景、镜头编号或裁剪区间")
     if ranges:
