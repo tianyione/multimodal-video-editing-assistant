@@ -24,7 +24,7 @@
   </header>
   <div class="status" role="status" :class="{error, busy}">
     <i></i>{{message}}
-    <button v-if="pending.length && !busy" @click="analyze">继续分析 {{pending.length}} 段</button>
+    <button v-if="pending.length && !busy" @click="analyze">完整分析 {{pending.length}} 段</button>
   </div>
   <main>
     <aside class="library">
@@ -84,7 +84,10 @@
         <template v-if="results">
           <div class="row"><small>{{filtered.length}} 个候选片段</small><button @click="results=null;query=''">返回素材</button></div>
         </template>
-        <div v-for="v in videos" v-else-if="!shots.length || pending.length" class="filename">{{name(v)}} · {{v.status==='success'?'完成':'待分析'}}</div>
+        <div v-for="(v,i) in videos" v-else class="row">
+          <button class="filename" @click="watch(whole(v))" :title="name(v)">{{i+1}} · {{name(v)}} · {{time(v.duration_seconds)}}</button>
+          <button :disabled="busy" @click="add(whole(v))" title="整段加入时间轴">＋</button>
+        </div>
         <article v-for="s in filtered" :key="s.video_id+s.shot_id+':'+s.start" :class="{selected:active?.video_id===s.video_id && active?.shot_id===s.shot_id}">
           <button class="thumb" @click="watch(s)" :title="name(video(s.video_id))">
             <img loading="lazy" :src="frame(s)" alt="">
@@ -124,7 +127,7 @@
         <h2>剪辑要求</h2>
         <small v-if="saved">{{sourceLabel(saved)}}{{saved.metadata.edited?' · 已调整':''}}</small>
       </div>
-      <textarea v-model="instruction" maxlength="500" :disabled="busy" placeholder="例如，先放森林瀑布，再接海边日落，各取4秒，交叉淡化，导出720p"></textarea>
+      <textarea v-model="instruction" maxlength="500" :disabled="busy" placeholder="例如，截取 01:20 到 01:35，保留原声，导出720p"></textarea>
       <div class="chips">
         <button v-for="example in examples" @click="instruction=example" :disabled="busy">{{example}}</button>
       </div>

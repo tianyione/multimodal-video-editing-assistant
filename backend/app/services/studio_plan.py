@@ -1,6 +1,8 @@
 """本地中文指令降级路径。时间、镜头和语义选择共享一份可编辑的计划。"""
 
 import re
+
+from backend.app.services.timecode import normalize_times
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -42,6 +44,10 @@ class Plan(BaseModel):
     request_id: str | None = Field(default=None, pattern="^[a-f0-9]{12}$")
 
 
+def can_trim(video):
+    return video.status.value == "success" or video.metadata.get("upload_status") == "validated"
+
+
 def make_script(project, plan: Plan) -> EditScript:
     videos = {v.video_id: v for v in project.videos}
     ops = []
@@ -50,7 +56,7 @@ def make_script(project, plan: Plan) -> EditScript:
     keep = {(c.video_id, c.start, c.end) for c in plan.keep_pauses}
     for i, part in enumerate(plan.segments, 1):
         video = videos.get(part.video_id)
-        if not video or not video.duration_seconds or video.status.value != "success":
+        if not video or not video.duration_seconds or not can_trim(video):
             raise ValueError(f"第 {i} 段素材未完成分析，请先处理视频")
         if part.shot_id and not any(s.shot_id == part.shot_id for s in video.shots):
             raise ValueError(f"第 {i} 段镜头已失效，请重新选择")
@@ -250,9 +256,9 @@ def parse_instruction(project, instruction, lookup):
     text = instruction.strip().lower()
     if not text or len(text) > 500:
         raise ValueError("请输入 1 至 500 字的剪辑要求")
-    ready = [v for v in project.videos if v.status.value == "success"]
-    if not ready or len(ready) != len(project.videos):
-        raise ValueError("请先完成所有素材的分析")
+    ready = project.videos
+    if not ready:
+        raise ValueError("请先导入视频")
     text = re.sub(r"\s+", "", text) if not re.search("[a-z]{2}", text) else text
     pause = re.compile(r"(?:自动)?(?:删除|剪掉|去掉|缩短|去除|压缩)(?:较长的?|多余的?|长时间的?|长)?(?:停顿|静音段?|无声段)")
     remove_pauses = bool(pause.search(text))
@@ -273,7 +279,8 @@ def parse_instruction(project, instruction, lookup):
         raise ValueError("当前素材没有字幕，请先生成或添加字幕")
     if re.search(r"上一版|刚才|上次|如果|要是|别出现|排除|避开|不要(?:出现|人物|人脸)|比.+(?:多|少|长|短)|缩短|延长", text):
         raise ValueError("这条要求包含条件、相对时长或上下文修改，建议使用「请助手代拟」并保留当前时间轴。")
-    text = re.sub(r"(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])(?=个(?!人)|段|秒|条|号|镜头|份)", _numeral, text)
+    text = re.sub(r"(?:[一二三四五六七八九]?十[一二三四五六七八九]?|[一二两三四五六七八九])(?=个(?!人)|段|秒|条|号|镜头|份|小时|分钟)", _numeral, text)
+    text = normalize_times(text)
     if re.search(r"字幕|配乐|背景音乐|加速|慢放|倍速|倒放|静音段|竖屏|滤镜|水印|4k|分钟|不要.*(?:镜头|画面)|去掉静音|删除静音", text):
         raise ValueError("这条要求含有当前本地解析器暂不支持的操作。可指定镜头、时间、场景、静音、叠化及分辨率。")
     resolution = re.search(r"(\d{3,4})p", text)
@@ -315,6 +322,8 @@ def parse_instruction(project, instruction, lookup):
     text = re.sub(r"^(?:请|帮我|把|将|从)*(?:所有|全部)的?(?:视频|素材)(?:里|中)的?", "所有", text)
     if refs and re.search(r"关于|谈到|谈论|说到|提到|聊到|对白|对话|出现|包含|讲到", text):
         raise ValueError("请单独输入对白关键词，或用素材编号和时间范围精确选取")
+    if refs and ranges and len(refs)>1 and len(refs)!=len(ranges):
+        raise ValueError("请为每个视频明确指定一个时间区间")
     if refs:
         for index, kind in refs:
             pool = shots if kind == "镜头" else [(v, None) for v in ready]
@@ -331,6 +340,8 @@ def parse_instruction(project, instruction, lookup):
     elif len(ready) == 1 and re.match(r"^(?:请|帮我|把|截取|取|视频|素材|的)*(?:开头|结尾|前|后|最后)\d+(?:\.\d+)?秒", text) and not visual_prompt(text):
         append(ready[0])
     else:
+        if not shots and not any(v.subtitles for v in ready):
+            raise ValueError("当前仅可按时间剪辑，检索内容请先分析素材")
         _select_topics(text, shots, lookup, parts, append, protected)
     if not parts:
         raise ValueError("请指定场景、镜头编号或裁剪区间")

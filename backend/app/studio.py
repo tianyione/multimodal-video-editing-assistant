@@ -132,7 +132,8 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
     def propose(project_id: str, body: planner.Instruction):
         project = load_project(project_id)
         try:
-            if instruction_provider is not None:
+            use_model = instruction_provider is not None and not re.search(r"\d(?:[:：]|分|小时|秒?到|秒?至)", body.instruction)
+            if use_model:
                 record = planner.new_request(project, body)
                 with lock:
                     clip = build_clip_provider()
@@ -164,7 +165,7 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
                 plan = parse_instruction(project, body.instruction, lookup)
             del provider
             script = make_script(project, plan)
-            if instruction_provider is not None:
+            if use_model:
                 script.metadata["fallback"] = "模型调用或校验失败，已切换到本地规则"
             return script.to_dict()
         except ValidationError as exc:

@@ -31,7 +31,7 @@ Vue.createApp({
     project() { return this.projects.find(p => p.project_id === this.pid); },
     videos() { return this.project?.videos || []; },
     pending() { return this.videos.filter(v => v.status !== "success"); },
-    ready() { return this.shots.length && !this.pending.length; },
+    ready() { return this.videos.length > 0; },
     versions() { return (this.project?.edit_scripts || []).filter(s => s.metadata?.plan?.segments).reverse(); },
     requests() {
       return Object.values(this.project?.planning_requests || {})
@@ -69,7 +69,7 @@ Vue.createApp({
     examples() {
       if (this.videos.some(v => v.subtitles.length)) return ["所有视频，缩短停顿，加字幕", "第1个视频前5秒"];
       return this.videos.length > 1 ? ["所有视频各取3秒", "第2个视频和第1个视频各取3秒，交叉淡化"] :
-        ["截取前3秒", "截取0到2秒和3到5秒", "第1个镜头"];
+        ["截取前3秒", "截取00:02到00:05", "截取最后5秒"];
     }
   },
   methods: {
@@ -106,13 +106,14 @@ Vue.createApp({
       this.saved = this.output = this.results = null;
       this.query = this.instruction = "";
       this.preview = this.error = false;
-      this.active = this.shots[0] || null;
+      this.active = this.shots[0] || this.whole(this.videos[0]);
       if (this.versions.length) this.restore(this.versions[0]);
       this.message = this.help();
     },
+    whole(v) { return v ? {video_id:v.video_id,start:0,end:v.duration_seconds} : null; },
     help() {
-      if (this.pending.length) return "部分视频待处理，请点击继续分析";
-      if (!this.shots.length) return "导入一个或多个视频，将自动创建项目并分析素材";
+      if (this.pending.length) return "可直接输入时间范围剪辑，按内容检索时再分析";
+      if (!this.shots.length) return "导入一个或多个视频，可直接预览或按时间剪辑";
       if (this.videos.some(v => v.metadata.clip_status !== "success")) return "部分素材缺少 CLIP 索引，可按镜头编号或时间剪辑";
       if (this.videos.some(v => v.metadata.asr_status === "failed_isolated_environment")) return "部分音轨转写失败，仍可按画面和时间剪辑";
       return this.output ? "已恢复上次成片，可播放、下载或修改剪辑要求" : "素材已就绪，请输入剪辑要求，或从左侧添加镜头";
@@ -157,7 +158,8 @@ Vue.createApp({
           await api(this.base+"/videos"+(this.speech ? "?speech="+this.speech : ""),data);
           await this.refresh();
         }
-        await this.processPending();
+        this.watch(this.whole(this.videos.at(-1)));
+        this.message = this.help();
       });
     },
     analyze() { this.run(() => this.processPending()); },
@@ -190,7 +192,7 @@ Vue.createApp({
       const player = this.$refs.player;
       if (player && !this.preview && this.active && player.readyState) player.currentTime = this.active.start;
     },
-    mediaError() { this.message = "媒体无法播放，请检查本地文件或重新渲染"; this.error = true; },
+    mediaError() { this.message = "浏览器无法播放，可尝试完整分析转码或直接按时间导出"; this.error = true; },
     search() {
       this.run(async () => {
         this.message = "正在检索镜头…";
@@ -265,7 +267,7 @@ Vue.createApp({
       });
     },
     add(s) {
-      this.parts.push({video_id:s.video_id,shot_id:s.shot_id,start:s.start,end:s.end,label:s.text?.slice(0,100) || "镜头 "+s.number});
+      this.parts.push({video_id:s.video_id,shot_id:s.shot_id,start:s.start,end:s.end,label:s.text?.slice(0,100) || (s.number ? "镜头 "+s.number : this.name(this.video(s.video_id)).slice(0,100))});
       if (s.text) this.plan.subtitles = true;
       this.changed();
       this.watch(s);
