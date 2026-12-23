@@ -55,6 +55,21 @@ def _boundaries(units):
             yield i
 
 
+def _clause_end(units, last, hi):
+    """无可靠停顿而且候选落在虚词上时，退到命中之后的分句边界。"""
+    tail = "".join(t for t, _, _ in units[max(last, hi-4):hi]).strip()
+    if not re.search(r"(?:可能|可以|需要|如果|因为|所以|但是|或者|然后|正在|还是|就是|就|也|在|的|把|和|跟|让|会|能|要|是)$", tail):
+        return hi
+    for i in range(hi-1, last, -1):
+        prefix = "".join(t for t, _, _ in units[i:i+3]).strip()
+        previous = "".join(t for t, _, _ in units[max(0,i-3):i]).strip()
+        if (re.match(r"因为|不过|但是|然后|另外|接下来", prefix)
+                and not previous.endswith(tuple("是只都就还不的在把让跟和也会能要"))
+                and units[i-1][2] > units[last][2] + .4):
+            return i
+    return hi
+
+
 def _windows(group, key):
     from bisect import bisect_right
     units = list(_units(group))
@@ -88,6 +103,7 @@ def _windows(group, key):
         if not right:
             while hi < len(units) and units[hi][2]-b <= 8:
                 hi += 1
+            hi = _clause_end(units, last, hi)
         yield units[lo][1], units[hi-1][2], a
 
 

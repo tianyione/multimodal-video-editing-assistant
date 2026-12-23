@@ -105,3 +105,14 @@ def test_resume_after_worker_failure(tmp_path, monkeypatch):
     video = store.load("p").videos[0]
     assert [s.text for s in video.subtitles]==["已保存","续跑"]
     assert coverage(video)==[[100,150]]
+
+
+def test_soft_clip_boundary_keeps_the_match_and_avoids_dangling_tail():
+    from backend.app.services.content_selection import _clause_end
+    tokens = ["讨论","压力","因为","认识了","朋友","因为","我们","可能","就","只能","在这里"]
+    units = [(text,i,i+1) for i,text in enumerate(tokens)]
+    assert _clause_end(units,1,9)==5
+    assert _clause_end(units,6,9)==9
+    assert _clause_end(units,1,5)==5
+    units[4]=("正是",4,5)
+    assert _clause_end(units,1,9)==9
