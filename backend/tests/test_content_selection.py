@@ -134,3 +134,24 @@ def test_ambiguous_dialogue_keeps_ranking(speech, tmp_path, monkeypatch):
         result = client.post("/projects/test/plan", json={"instruction": "端午节的所有对白"})
         assert result.is_success and len(result.json()["metadata"]["plan"]["segments"]) == 4
         assert calls == [True]
+
+
+def test_long_sentence_crosses_subtitle_and_old_limit():
+    rows = ["今天我们讨论研究", "下面重点谈到人工", "智能发展问题。"]
+    v = Video("v","local.mp4",duration_seconds=25,
+              subtitles=[Subtitle(str(i), text, 9*i, min(25,9*i+9)) for i,text in enumerate(rows)])
+    hits = dialogue_ranges(v, "人工智能")
+    assert len(hits)==1 and "人工智能发展问题。" in hits[0]["text"]
+    v.subtitles[1].text += "。"
+    assert not dialogue_ranges(v,"人工智能")
+
+
+def test_segmentation_uses_word_time_not_display_break():
+    from backend.app.services.subtitle_pipeline import split_word_timestamps
+    text = "前面有很多铺垫内容需要过滤今天进入下一个议题我们介绍互联网医院工作模式和服务水平接下来换个方向"
+    words = [dict(word=c,start=i*.5,end=(i+1)*.5) for i,c in enumerate(text)]
+    v = Video("v","local.mp4",duration_seconds=len(text)*.5)
+    v.subtitles = [Subtitle(str(i),r["text"],r["start"],r["end"],words=r["words"])
+                   for i,r in enumerate(split_word_timestamps(words,max_chars=10))]
+    hit = dialogue_ranges(v, "互联网医院")[0]
+    assert hit["text"] == "我们介绍互联网医院工作模式和服务水平"

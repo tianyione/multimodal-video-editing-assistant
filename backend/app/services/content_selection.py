@@ -27,35 +27,99 @@ def _continues(a, b):
     return gap <= 0.75 and (len(text) >= 4 or text.endswith(("，", ",", "、", "：")))
 
 
+def _units(group):
+    """只有文本仍与词级转写一致时才使用原词时间，否则保留校订字幕。"""
+    for c in group:
+        try:
+            words = [(str(w["word"]), float(w["start"]), float(w["end"])) for w in c.words]
+            if (words and "".join(w[0] for w in words).strip() == c.text.strip()
+                    and all(c.start_seconds <= a <= b <= c.end_seconds for _, a, b in words)):
+                yield from words
+                continue
+        except (TypeError, KeyError, ValueError):
+            pass
+        yield c.text, c.start_seconds, c.end_seconds
+
+
+def _boundaries(units):
+    # 优先停顿与标点。连续无标点报道中，拉长的词加新句引导语只作候选，需要回听。
+    for i in range(1, len(units)):
+        prev, _, end = units[i-1]
+        token, start, stop = units[i]
+        prefix = "".join(t for t, _, _ in units[i:i+5]).strip()
+        if start-end >= .28 or re.search(r"[。！？；，、：,!?:;]$", prev.strip()):
+            yield i
+        elif stop-start >= .38 and re.match(
+                r"我们|他们|大家|这次|现在|目前|此外|另外|于是|接下来|与此同时|全国|在.{1,4}(?:中|领域|方面)", prefix):
+            yield i
+
+
+def _windows(group, key):
+    from bisect import bisect_right
+    units = list(_units(group))
+    offsets = []
+    pieces = []
+    length = 0
+    for token, _, _ in units:
+        offsets.append(length)
+        piece = "".join(token.casefold().split())
+        pieces.append(piece)
+        length += len(piece)
+    text = normalize_topic("".join(pieces))
+    if key not in text:
+        return
+    if group[-1].end_seconds - group[0].start_seconds <= 18:
+        yield group[0].start_seconds, group[-1].end_seconds, group[0].start_seconds
+        return
+    breaks = [0, *_boundaries(units), len(units)]
+    for m in re.finditer(re.escape(key), text):
+        first = bisect_right(offsets, m.start()) - 1
+        last = bisect_right(offsets, m.end()-1) - 1
+        a, b = units[first][1], units[last][2]
+        # 从命中向两侧扩展，时长只约束附加上下文，不截断匹配本身。
+        left = [i for i in breaks if i <= first and a-units[i][1] <= 9]
+        right = [i for i in breaks if i > last and units[i-1][2]-b <= 11]
+        lo = left[-1] if left else first
+        hi = right[0] if right else last+1
+        if not left:
+            while lo > 0 and a-units[lo-1][1] <= 6:
+                lo -= 1
+        if not right:
+            while hi < len(units) and units[hi][2]-b <= 8:
+                hi += 1
+        yield units[lo][1], units[hi-1][2], a
+
+
 def dialogue_ranges(video, query):
-    key = normalize_topic(query)
+    key = normalize_topic("".join(query.split()))
     if len(key) < 2:
         return []
     cues = video.subtitles
     groups = []
     for i, cue in enumerate(cues):
-        if (not groups or not _continues(cues[i-1], cue)
-                or cue.end_seconds - cues[groups[-1][0]].start_seconds > 18):
-            groups.append([i, i])
-        else:
-            groups[-1][1] = i
+        if not groups or not _continues(cues[i-1], cue):
+            groups.append([])
+        groups[-1].append(cue)
     hits = []
-    for first, last in groups:
-        text = "".join(c.text for c in cues[first:last+1])
-        if key not in normalize_topic(text):
-            continue
-        if hits and first == hits[-1][1]+1 and cues[first].start_seconds - cues[first-1].end_seconds <= 2:
-            hits[-1][1] = last
-        else:
-            hits.append([first, last])
+    for i, group in enumerate(groups):
+        for a, b, anchor in _windows(group, key):
+            if hits and (a <= hits[-1][1] or (i == hits[-1][3]+1 and a-hits[-1][1] <= 2)):
+                hits[-1][1] = max(hits[-1][1], b)
+                hits[-1][3] = i
+            else:
+                hits.append([a, b, anchor, i])
     ranges = []
-    for first, last in hits:
-        a, b = cues[first].start_seconds, cues[last].end_seconds
-        left = (cues[first-1].end_seconds+a)/2 if first else 0
-        right = (b+cues[last+1].start_seconds)/2 if last+1 < len(cues) else video.duration_seconds
-        ranges.append(dict(start=round(max(left, a-0.16), 3), end=round(min(right, b+0.16), 3),
-                           text="".join(c.text for c in cues[first:last+1]),
-                           anchor=a))
+    for a, b, anchor, _ in hits:
+        selected = [c for c in cues if c.end_seconds > a and c.start_seconds < b]
+        if not selected or b <= a:
+            continue
+        left = max(((c.end_seconds+a)/2 for c in cues if c.end_seconds <= a), default=0)
+        right = min(((c.start_seconds+b)/2 for c in cues if c.start_seconds >= b), default=video.duration_seconds)
+        start = a if a > selected[0].start_seconds else max(left, a-.16)
+        end = b if b < selected[-1].end_seconds else min(right, b+.16)
+        end = min(end, video.metadata.get("speech_until", video.duration_seconds))
+        text = "".join(t for t,x,y in _units(selected) if a <= (x+y)/2 < b)
+        ranges.append(dict(start=round(start,3), end=round(end,3), text=text, anchor=anchor))
     return ranges
 
 

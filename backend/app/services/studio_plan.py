@@ -117,6 +117,12 @@ def make_script(project, plan: Plan) -> EditScript:
                 and video.subtitles[-1].text.endswith(("…", "，", ","))):
             script.metadata["warning"] = "已选至原片末尾，最后一句可能未说完，请回听或补充后续素材。"
             break
+    if any(
+            part.label and any(c.start_seconds < part.end <= c.end_seconds + .17 and
+                               (part.end < c.end_seconds or not c.text.rstrip().endswith(("。","！","？","!","?",".")))
+                               for c in videos[part.video_id].subtitles)
+            for part in plan.segments):
+        script.metadata.setdefault("warning", "自动选段的句末缺少明确标点，请回听前后原声并核对剪点。")
     if plan.request_id:
         record = project.planning_requests.get(plan.request_id)
         if not record or record.get("status") != "ready" or record["instruction"] != plan.instruction:
