@@ -34,7 +34,7 @@ Vue.createApp({
       const v=this.video(this.job?.video) || this.source;
       if (!v) return "";
       const m=v.metadata;
-      return [m.speech_until && "语音 "+this.time(m.speech_until),m.visual_until && "画面 "+this.time(m.visual_until)].filter(Boolean).join(" · ")+(m.speech_until||m.visual_until ? " / "+this.time(v.duration_seconds) : "");
+      return [m.speech_until && "语音 "+this.time(m.speech_until),m.visual_until && "画面 "+this.time(m.visual_until),m.speech_recovery_ranges?.length && "补识别 "+m.speech_recovery_ranges.length+" 条待复听"].filter(Boolean).join(" · ")+(m.speech_until||m.visual_until ? " / "+this.time(v.duration_seconds) : "");
     },
     job() { return this.analyses[this.pid]; },
     pending() { return this.videos.filter(v => v.status !== "success"); },

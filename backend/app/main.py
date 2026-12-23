@@ -171,6 +171,8 @@ def create_app(instruction_provider=None):
                 current.subtitles = prior + [
                     Subtitle(f"block_{start}_{i}", c["text"], max(edge, c["start"]), c["end"], words=c["words"])
                     for i,c in enumerate(records) if c["end"] > edge]
+                review = current.metadata.setdefault("speech_recovery_ranges", [])
+                review.extend([c["start"], c["end"]] for c in records if c.get("recovered"))
                 current.metadata.update(speech_until=end, asr_model=Path(model).name, asr_language=lang,
                                         asr_status="partial" if end < video.duration_seconds else "success_isolated_environment",
                                         analysis_mode="speech", asr_error=None)

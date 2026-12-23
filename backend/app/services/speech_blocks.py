@@ -46,7 +46,7 @@ def stream(source, duration, directory, model, lang, publish, stop, size=120):
     command = ([str(env_python)] if env_python.exists() else
                ["conda", "run", "--no-capture-output", "-n", "video-assistant-asr", "python"])
     version = stable_hash([sha256_file(source), asr_version(model, lang), sha256_file(worker),
-                           sha256_file(__file__)])
+                           sha256_file(__file__), sha256_file(Path(__file__).with_name("speech_repair.py"))])
     folder = directory / version
     folder.mkdir(parents=True, exist_ok=True)
     proc = None
@@ -74,7 +74,12 @@ def stream(source, duration, directory, model, lang, publish, stop, size=120):
                 write_json(block, {"records":records, "hash":stable_hash(records)})
                 audio.unlink(missing_ok=True)
                 tmp.unlink(missing_ok=True)
-            publish(start, end, split_word_timestamps(global_words(records, left, start, end)))
+            cues = split_word_timestamps(global_words(records, left, start, end))
+            repairs = [(left+r["start"], left+r["end"]) for r in records if r.get("recovered")]
+            for cue in cues:
+                if any(a < cue["end"] - .001 and b > cue["start"] + .001 for a, b in repairs):
+                    cue["recovered"] = True
+            publish(start, end, cues)
     finally:
         if proc:
             proc.stdin.close()
