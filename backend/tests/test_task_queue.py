@@ -34,4 +34,3 @@ def test_local_task_queue_records_failure():
     assert current is not None
     assert current.status == "failed"
     assert "ValueError" in (current.error or "")
-

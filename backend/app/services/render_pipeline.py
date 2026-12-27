@@ -64,4 +64,3 @@ def render_edit_script(
         "args": args,
     }
 
-

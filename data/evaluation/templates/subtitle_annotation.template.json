@@ -1,0 +1,15 @@
+{
+  "schema_version": "subtitle-annotation-1.0",
+  "data_role": "thesis_evaluation_annotation",
+  "video_id": "oral_001",
+  "subtitle_id": "oral_001_sub_0001",
+  "start_seconds": 0.42,
+  "end_seconds": 3.18,
+  "text": "待填写人工校订文本",
+  "speaker_id": "speaker_01",
+  "is_overlap_speech": false,
+  "annotator_id": "annotator_01",
+  "review_status": "double_checked",
+  "notes": "时间戳以原片时间轴为准"
+}
+

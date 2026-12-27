@@ -28,6 +28,7 @@
       <span v-if="speechProgress">{{speechProgress}}</span>
       <template v-if="job">
         <span>后台 · {{job.label}}</span>
+        <span v-if="job.progress !== undefined">进度 {{job.progress}}%<template v-if="job.current_stage"> · {{job.current_stage}}</template></span>
         <button v-if="video(job.video)?.duration_seconds>(job.mode==='speech'?60:90)" @click="pauseAnalysis">暂停</button>
       </template>
       <template v-else>
@@ -39,7 +40,8 @@
     </template>
   </div>
   <main>
-    <aside class="library">
+    <aside class="library" aria-label="素材导入、镜头网格、字幕编辑和自然语言检索">
+      <div class="zone-label">素材导入</div>
       <div class="row"><h2>素材库 <small>{{videos.length}}</small></h2>
         <button class="soft" @click="$refs.files.click()" :disabled="busy">＋ 导入视频</button>
         <input hidden ref="files" type="file" accept=".mov,.mp4,.mkv" multiple @change="upload">
@@ -55,6 +57,7 @@
         </select>
       </div>
       <template v-if="captionsOpen && source">
+        <div class="zone-label">字幕编辑与定位</div>
         <div class="row search">
           <input v-model="cueQuery" placeholder="查找这段视频的对白" aria-label="查找对白">
           <button :disabled="busy" @click="editCue(null)">＋ 新增</button>
@@ -84,11 +87,13 @@
         </div>
       </template>
       <template v-else>
-      <form @submit.prevent="search" class="row search">
+      <div class="zone-label">自然语言检索</div>
+      <form @submit.prevent="search" class="row search" aria-label="自然语言检索镜头和对白">
         <input v-model="query" placeholder="搜索画面或对白" aria-label="搜索镜头" @input="results=null">
         <button :disabled="busy || (!shots.length && !videos.some(v=>v.subtitles.length)) || !query.trim()">搜索</button>
       </form>
-      <div class="scroll">
+      <div class="zone-label">镜头网格</div>
+      <div class="scroll" aria-label="镜头网格">
         <button class="drop" v-if="!videos.length" @click="$refs.files.click()" :disabled="busy"
                 @dragover.prevent @drop.prevent="upload">
           <b>＋</b> 选择或拖入视频 <small>MP4 · MOV · MKV，可多选</small>
@@ -110,7 +115,8 @@
       </div>
       </template>
     </aside>
-    <section class="monitor">
+    <section class="monitor" aria-label="素材与成片预览">
+      <div class="zone-label">素材与成片预览</div>
       <div class="row">
         <div class="tabs">
           <button :class="{on:!preview}" @click="preview=false" :disabled="!active">素材</button>
@@ -134,7 +140,8 @@
       <div class="caption" v-else-if="active">{{name(video(active.video_id))}} · 从 {{time(active.start)}} 开始</div>
       <div v-else class="caption">本地预览</div>
     </section>
-    <aside class="assistant">
+    <aside class="assistant" aria-label="剪辑脚本生成和校验">
+      <div class="zone-label">Edit Script 生成与校验</div>
       <div class="row">
         <h2>剪辑要求</h2>
         <small v-if="saved">{{sourceLabel(saved)}}{{saved.metadata.edited?' · 已调整':''}}</small>
@@ -145,6 +152,7 @@
       </div>
       <div class="plan-actions">
         <button class="primary" :disabled="busy || !ready || !instruction.trim()" @click="generate">生成剪辑方案</button>
+        <button :disabled="busy || !parts.length" @click="validatePlan">校验方案</button>
         <button :disabled="busy || !ready || !instruction.trim()" @click="ask">请助手代拟</button>
       </div>
       <small>{{health.instruction_model || '本地规则'}} · 复杂要求可存到本机，回到对话请助手处理</small>
@@ -172,7 +180,8 @@
       </div>
       <details v-if="saved"><summary>查看 Edit Script</summary><pre>{{JSON.stringify(saved,null,2)}}</pre></details>
     </aside>
-    <section class="timeline">
+    <section class="timeline" aria-label="时间轴编辑和导出">
+      <div class="zone-label">时间轴编辑与导出</div>
       <div class="row options">
         <h2>时间轴 <small>{{parts.length}} 段 · {{plan.remove_pauses && !pauses?'原长 ':''}}{{duration.toFixed(2)}} 秒</small></h2>
         <div class="spacer"></div>

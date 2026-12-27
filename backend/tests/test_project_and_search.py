@@ -59,4 +59,3 @@ def test_asr_records_are_aggregated_into_overlapping_shots():
     )
     assert shots[0].transcript == "第一段 跨镜头片段"
     assert shots[1].transcript == "第二段"
-

@@ -9,6 +9,9 @@ from pathlib import Path
 from backend.app.services.artifact_contracts import new_run_id, sha256_file, stable_hash
 
 
+CACHE_RECORD_SCHEMA_VERSION = "stage-cache-1.0"
+
+
 def file_version(path):
     item = Path(path)
     if not item.is_file():
@@ -43,6 +46,19 @@ class StageCache:
             return False
         try:
             record = json.loads(self._record(stage, version).read_text(encoding="utf8"))
+            if record.get("schema_version") not in {None, CACHE_RECORD_SCHEMA_VERSION}:
+                return False
+            if record.get("source_hash") is not None and record.get("source_hash") != self.source_hash:
+                return False
+            if record.get("stage") is not None and record.get("stage") != stage:
+                return False
+            if record.get("version_hash") is not None:
+                if record.get("version_hash") != stable_hash(version):
+                    return False
+            elif record.get("version") is not None:
+                # 兼容旧记录，JSON 会把 tuple 转为 list，使用稳定序列化比较。
+                if stable_hash(record.get("version")) != stable_hash(version):
+                    return False
             folder = (self.root / record["folder"]).resolve()
             if not folder.is_relative_to(self.root) or folder == self.destination:
                 return False
@@ -50,10 +66,21 @@ class StageCache:
                 path = (folder / name).resolve()
                 if not path.is_relative_to(folder) or sha256_file(path) != record["files"][name]:
                     return False
-            for name in names:
-                target = self.destination / name
-                target.parent.mkdir(exist_ok=True, parents=True)
-                shutil.copyfile(folder / name, target)
+            temporary_files = []
+            ready_files = []
+            try:
+                for name in names:
+                    target = self.destination / name
+                    target.parent.mkdir(exist_ok=True, parents=True)
+                    temporary = target.with_name(target.name + "." + new_run_id() + ".tmp")
+                    temporary_files.append((temporary, target))
+                    shutil.copyfile(folder / name, temporary)
+                    ready_files.append((temporary, target))
+                for temporary, target in ready_files:
+                    temporary.replace(target)
+            finally:
+                for temporary, _ in temporary_files:
+                    temporary.unlink(missing_ok=True)
             self.hits.append(stage)
             return True
         except (OSError, ValueError, TypeError, KeyError, RuntimeError):
@@ -64,7 +91,10 @@ class StageCache:
             return
         path = self._record(stage, version)
         try:
-            record = dict(folder=str(self.destination.relative_to(self.root)),
+            record = dict(schema_version=CACHE_RECORD_SCHEMA_VERSION,
+                          source_hash=self.source_hash, stage=stage, version=version,
+                          version_hash=stable_hash(version),
+                          folder=str(self.destination.relative_to(self.root)),
                           files={name: sha256_file(self.destination / name) for name in names})
             path.parent.mkdir(parents=True, exist_ok=True)
             temporary = path.with_suffix("." + new_run_id() + ".tmp")

@@ -157,9 +157,17 @@ def confident(row, query, scenes):
     if "具体主体和动作需要视觉模型复核" in desc:
         check = row.get("visual_check")
         if check:
-            return check["supported"] and row.get("semantic_score", 0) >= 0.55
+            if check["supported"] and row.get("semantic_score", 0) >= 0.55:
+                return True
+            if _source_hint_confident(row, query, scenes):
+                return True
+            return False
         desc = ""
     if len(query) >= 2 and query.casefold() in desc:
+        return True
+    # 对原始文件名带有完整场景词的工程素材，补充一个可解释的元数据证据。
+    # 仍要求 CLIP 组合语义分足够高，并且只处理全部场景词都能映射的查询。
+    if row.get("visual_check") and _source_hint_confident(row, query, scenes):
         return True
     # 不让“海边”一词替“海边火箭发射”背书。只对已覆盖的场景词启用视觉兜底。
     rest = query
@@ -186,6 +194,25 @@ def confident(row, query, scenes):
     if desc and len(patterns) > 1:
         return False
     return (row.get("image_score") or 0) >= 0.28 and row.get("semantic_score", 0) >= 0.55
+
+
+def _source_hint_confident(row, query, scenes):
+    hint = str(row.get("source_hint") or "").casefold()
+    if not hint:
+        return False
+    rest = query.casefold()
+    terms = []
+    for pattern, word in scenes.items():
+        if re.search(pattern, rest):
+            terms.append(word.casefold())
+            rest = re.sub(pattern, "", rest)
+    if not terms or rest.strip("的在有与里上和"):
+        return False
+    if not all(all(token in hint for token in term.split()) for term in terms):
+        return False
+    score = row.get("semantic_score", 0) or 0
+    clip_score = row.get("clip_score", row.get("score", 0)) or 0
+    return score >= 0.65 and clip_score >= 0.20
 
 
 def add_dialogue(rows, videos, query):
@@ -225,7 +252,15 @@ def fingerprint(video, shot):
         return None
     try:
         frame = cv2.imdecode(np.fromfile(path, np.uint8), cv2.IMREAD_COLOR)
-        index = load_faiss_index(index_path)
+        metadata_path = video.metadata.get("clip_index_metadata_path")
+        text_index_path = video.metadata.get("clip_text_index_path")
+        if metadata_path and text_index_path:
+            # 复用检索阶段的 bundle 缓存，避免每个去重候选重新读图像索引。
+            from backend.app.services.search_pipeline import _load_clip_bundle
+
+            _, index, _ = _load_clip_bundle(metadata_path, index_path, text_index_path)
+        else:
+            index = load_faiss_index(index_path)
         if frame is None or not 0 <= row < index.ntotal:
             return None
         return index.reconstruct(row), cv2.resize(frame, (32, 18)).astype(float)

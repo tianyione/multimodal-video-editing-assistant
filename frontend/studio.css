@@ -31,6 +31,7 @@ main {display:grid;grid-template-columns:minmax(255px,22fr) minmax(390px,53fr) m
 aside,section {background:#1c1f25;border:1px solid #30343b;border-radius:12px;padding:17px;min-width:0}
 h2 {font-size:16px;font-weight:600}
 h2 small {margin-left:5px}
+.zone-label {color:var(--accent);font-size:11px;letter-spacing:.08em;text-transform:uppercase;margin-bottom:8px;font-weight:600}
 .row {justify-content:space-between}
 .soft,.download {background:#203d37;color:var(--accent);border-color:#30574e}
 .primary {background:var(--accent);border-color:var(--accent);color:#11261e;font-weight:600}

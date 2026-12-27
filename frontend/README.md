@@ -2,6 +2,19 @@
 
 在已配置项目依赖、FFmpeg 和 ffprobe 的环境下，从项目根目录运行 `python scripts/start_studio.py`。浏览器打开 [工作台](http://127.0.0.1:8000/)。Windows 可双击根目录的 `启动剪辑工作台.cmd`。服务仅监听本机。Vue 3.5.48 与 MIT 许可位于 vendor 目录。
 
+## 正式五区界面
+
+工作台按五个逻辑区域组织。素材导入与预览、镜头浏览、字幕编辑、自然语言检索、Edit Script 生成校验与时间轴导出共享同一个项目状态。界面使用本地 FastAPI 接口，不上传原始视频和音频。
+
+静态契约检查可以确认五区标记、关键 Vue 方法和接口路径均存在。
+
+```powershell
+node --check frontend/studio.js
+python scripts/check_studio_ui.py
+node scripts/check_studio_browser.cjs
+python -m pytest -q backend/tests/test_frontend_contract.py backend/tests/test_api.py backend/tests/test_studio.py --tb=short
+```
+
 ## 操作验收
 
 1. 点击“新建项目”，导入一个或多个 MP4、MOV 或 MKV。导入后可直接预览或按时间剪辑，例如“截取01:20到01:35”。选中视频后在状态栏选择“仅语音”“仅画面”或“完整分析”，点击“分析当前素材”。分析期间可按时间剪辑和导出，刷新可找回正在运行的任务。

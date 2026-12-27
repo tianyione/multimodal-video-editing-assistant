@@ -22,14 +22,6 @@ DESCRIPTION_BY_SOURCE = {
     "mixkit_sunset_beach_2168": "海边橙色日落，海面与棕榈树形成剪影",
 }
 
-ANNOTATIONS = [
-    {"query": "求职面试", "relevant": {"multishot_interviews/shot_0001", "multishot_mixed/shot_0001"}},
-    {"query": "办公室面试", "relevant": {"multishot_interviews/shot_0002"}},
-    {"query": "森林瀑布", "relevant": {"multishot_scenery/shot_0001", "multishot_mixed/shot_0002"}},
-    {"query": "海边日落", "relevant": {"multishot_scenery/shot_0002", "multishot_mixed/shot_0003"}},
-]
-
-
 def description_for(sample_id: str, shot_index: int) -> str:
     source_ids = {
         "multishot_interviews": ["mixkit_interview_job_6052", "mixkit_interview_office_5660"],
@@ -74,6 +66,31 @@ def rank_key(row: dict) -> str:
     return f"{row['video_id']}/{row['shot_id']}"
 
 
+def load_annotations(path: Path, valid_keys: set[str]) -> list[dict]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if payload.get("data_role") != "engineering_development_sample":
+        raise ValueError("人工查询标注必须明确为工程开发样本")
+    annotations = payload.get("queries")
+    if not isinstance(annotations, list) or not annotations:
+        raise ValueError("人工查询标注至少需要一条查询")
+    loaded = []
+    seen_ids: set[str] = set()
+    for item in annotations:
+        annotation_id = str(item.get("id", "")).strip()
+        query = str(item.get("query", "")).strip()
+        relevant = {str(value).strip() for value in item.get("relevant", []) if str(value).strip()}
+        if not annotation_id or annotation_id in seen_ids:
+            raise ValueError(f"人工查询标注 ID 缺失或重复：{annotation_id!r}")
+        if not query or not relevant:
+            raise ValueError(f"人工查询标注不完整：{annotation_id}")
+        unknown = sorted(relevant - valid_keys)
+        if unknown:
+            raise ValueError(f"{annotation_id} 包含不存在的镜头：{unknown}")
+        seen_ids.add(annotation_id)
+        loaded.append({"id": annotation_id, "query": query, "relevant": relevant, "notes": item.get("notes", "")})
+    return loaded
+
+
 def evaluate(rows: list[dict], relevant: set[str]) -> dict:
     ranked = [rank_key(row) for row in rows]
     positions = [index + 1 for index, key in enumerate(ranked) if key in relevant]
@@ -90,14 +107,19 @@ def main() -> int:
     output_root = ROOT / "data/real_samples/multishot"
     index_root = ROOT / "data/cache/multishot_clip"
     project = load_project(output_root, index_root, provider)
+    valid_keys = {f"{video.video_id}/{shot.shot_id}" for video in project.videos for shot in video.shots}
+    annotation_path = output_root / "query_annotations.json"
+    annotations = load_annotations(annotation_path, valid_keys)
     results = []
-    for annotation in ANNOTATIONS:
+    for annotation in annotations:
         result = search_project(project, annotation["query"], top_k=20, embedding_provider=provider)
         original = sorted(result["results"], key=lambda row: (-row["clip_score"], row["video_id"], row["shot_id"]))
         optimized = result["results"]
         results.append({
+            "annotation_id": annotation["id"],
             "query": annotation["query"],
             "relevant": sorted(annotation["relevant"]),
+            "notes": annotation["notes"],
             "original": evaluate(original, annotation["relevant"]),
             "optimized": evaluate(optimized, annotation["relevant"]),
             "original_top5": [rank_key(row) for row in original[:5]],
@@ -107,6 +129,7 @@ def main() -> int:
         "sample_count": len(project.videos),
         "shot_count": sum(len(video.shots) for video in project.videos),
         "query_count": len(results),
+        "annotation_file": str(annotation_path.relative_to(ROOT)),
         "results": results,
         "original": {
             "top1": sum(row["original"]["top1"] for row in results) / len(results),
@@ -129,4 +152,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

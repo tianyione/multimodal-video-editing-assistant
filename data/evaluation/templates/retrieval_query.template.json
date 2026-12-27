@@ -1,0 +1,17 @@
+{
+  "schema_version": "retrieval-annotation-1.0",
+  "data_role": "thesis_evaluation_annotation",
+  "query_id": "oral_001_q_0001",
+  "video_id": "oral_001",
+  "split": "dev",
+  "query_type": "text",
+  "query": "待填写自然语言检索需求",
+  "expected_shot_ids": ["oral_001_shot_0003"],
+  "acceptable_shot_ids": [],
+  "forbidden_shot_ids": [],
+  "required_dialogue": "待填写必须出现的对白或空字符串",
+  "visual_constraints": [],
+  "annotator_id": "annotator_01",
+  "review_status": "double_checked"
+}
+

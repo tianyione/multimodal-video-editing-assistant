@@ -9,15 +9,89 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections import Counter
+import threading
+from collections import Counter, OrderedDict
 from pathlib import Path
 
 from backend.app.domain.models import Project, Shot
 from backend.app.services.clip_embedding import EmbeddingProvider
-from backend.app.services.index_pipeline import load_faiss_index
+from backend.app.services.index_pipeline import load_faiss_index, validate_clip_index_bundle
 from backend.app.services.studio_plan import SCENES, visual_prompt
 from backend.app.services.visual_evidence import scene_checks, verify_images
 from backend.app.services.video_type import retrieval_weights
+
+
+_CLIP_BUNDLE_CACHE: OrderedDict[tuple, tuple[dict, object, object]] = OrderedDict()
+_CLIP_BUNDLE_CACHE_LIMIT = 16
+_CLIP_BUNDLE_CACHE_LOCK = threading.RLock()
+_CLIP_BUNDLE_CACHE_STATS = {
+    "hits": 0,
+    "misses": 0,
+    "loads": 0,
+    "evictions": 0,
+    "invalidations": 0,
+}
+
+
+def clear_clip_index_cache(*, reset_stats: bool = False) -> None:
+    """清空进程内的向量索引缓存，供任务切换和测试使用。"""
+
+    with _CLIP_BUNDLE_CACHE_LOCK:
+        _CLIP_BUNDLE_CACHE.clear()
+        if reset_stats:
+            for key in _CLIP_BUNDLE_CACHE_STATS:
+                _CLIP_BUNDLE_CACHE_STATS[key] = 0
+
+
+def clip_index_cache_stats() -> dict[str, int]:
+    """返回检索索引缓存的运行统计，便于长任务验收和故障定位。"""
+
+    with _CLIP_BUNDLE_CACHE_LOCK:
+        return {
+            **_CLIP_BUNDLE_CACHE_STATS,
+            "entries": len(_CLIP_BUNDLE_CACHE),
+            "limit": _CLIP_BUNDLE_CACHE_LIMIT,
+        }
+
+
+def _path_signature(path: str | Path) -> tuple:
+    target = _read_path(path)
+    stat = target.stat()
+    return str(target), stat.st_size, stat.st_mtime_ns
+
+
+def _load_clip_bundle(metadata_path: str | Path, image_index_path: str | Path,
+                      text_index_path: str | Path) -> tuple[dict, object, object]:
+    signature = (_path_signature(metadata_path), _path_signature(image_index_path),
+                 _path_signature(text_index_path))
+    with _CLIP_BUNDLE_CACHE_LOCK:
+        cached = _CLIP_BUNDLE_CACHE.get(signature)
+        if cached is not None:
+            _CLIP_BUNDLE_CACHE_STATS["hits"] += 1
+            _CLIP_BUNDLE_CACHE.move_to_end(signature)
+            return cached
+        _CLIP_BUNDLE_CACHE_STATS["misses"] += 1
+        # 同一组路径发生替换时，立即删除旧 bundle，避免旧对象一直占用内存。
+        path_names = tuple(item[0] for item in signature)
+        for old_signature in list(_CLIP_BUNDLE_CACHE):
+            if tuple(item[0] for item in old_signature) == path_names:
+                _CLIP_BUNDLE_CACHE.pop(old_signature, None)
+                _CLIP_BUNDLE_CACHE_STATS["invalidations"] += 1
+        metadata_file = _read_path(metadata_path)
+        image_file = _read_path(image_index_path)
+        text_file = _read_path(text_index_path)
+        metadata = json.loads(metadata_file.read_text(encoding="utf-8"))
+        image_index = load_faiss_index(image_file)
+        text_index = load_faiss_index(text_file)
+        validate_clip_index_bundle(metadata, image_index, text_index, image_file, text_file)
+        bundle = (metadata, image_index, text_index)
+        _CLIP_BUNDLE_CACHE_STATS["loads"] += 1
+        _CLIP_BUNDLE_CACHE[signature] = bundle
+        _CLIP_BUNDLE_CACHE.move_to_end(signature)
+        while len(_CLIP_BUNDLE_CACHE) > _CLIP_BUNDLE_CACHE_LIMIT:
+            _CLIP_BUNDLE_CACHE.popitem(last=False)
+            _CLIP_BUNDLE_CACHE_STATS["evictions"] += 1
+        return bundle
 
 
 def _tokens(text: str) -> set[str]:
@@ -129,6 +203,10 @@ def search_project_clip(
         raise ValueError("CLIP 查询向量数量不正确")
     rows = []
     for video in project.videos:
+        # 分块视觉分析的最后一批尚未落盘时，已有旧索引不代表当前完整镜头集。
+        # 直接跳过该视频的向量检索，外层 search_project 会使用词法降级。
+        if video.metadata.get("clip_status") == "pending_flush":
+            continue
         current_type = video.metadata.get("video_type", "oral")
         if video_type and current_type != video_type:
             continue
@@ -138,12 +216,10 @@ def search_project_clip(
         if not index_metadata_path or not image_index_path or not text_index_path:
             continue
         try:
-            metadata = json.loads(_read_path(index_metadata_path).read_text(encoding="utf-8"))
-            image_index = load_faiss_index(_read_path(image_index_path))
-            text_index = load_faiss_index(_read_path(text_index_path))
+            metadata, image_index, text_index = _load_clip_bundle(
+                index_metadata_path, image_index_path, text_index_path,
+            )
         except (OSError, ValueError, json.JSONDecodeError):
-            continue
-        if not image_index.ntotal or image_index.ntotal != text_index.ntotal:
             continue
         image_scores, image_rows = image_index.search(image_vectors.astype("float32"), image_index.ntotal)
         text_scores, text_rows = text_index.search(query_vectors.astype("float32"), text_index.ntotal)

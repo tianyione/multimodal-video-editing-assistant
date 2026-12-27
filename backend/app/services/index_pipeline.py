@@ -15,6 +15,7 @@ import cv2
 import faiss
 import numpy as np
 
+from backend.app.services.artifact_contracts import sha256_file
 from backend.app.services.clip_embedding import EmbeddingProvider
 
 
@@ -38,7 +39,7 @@ def build_faiss_index(frame_paths: list[str | Path], index_path: str | Path) -> 
     target.parent.mkdir(parents=True, exist_ok=True)
     # FAISS 的 Windows 文件接口对中文路径兼容性不足，使用序列化字节绕过路径编码问题。
     serialized = faiss.serialize_index(index)
-    target.write_bytes(serialized.tobytes())
+    _write_serialized_index(target, serialized)
     return target
 
 
@@ -90,6 +91,8 @@ def build_clip_indices(
         "record_ids": ids,
         "image_index": image_path.name,
         "text_index": text_path.name,
+        "image_index_sha256": sha256_file(image_path),
+        "text_index_sha256": sha256_file(text_path),
     }
     metadata_path = target_dir / "clip_index_metadata.json"
     metadata_path.write_text(
@@ -129,12 +132,93 @@ def search_faiss_index(index_path: str | Path, query_vector: np.ndarray, top_k: 
     ]
 
 
+def validate_clip_index_bundle(metadata: dict, image_index, text_index,
+                               image_index_path: str | Path | None = None,
+                               text_index_path: str | Path | None = None) -> None:
+    """校验 CLIP 两路索引与元数据的行数、维度和记录标识。"""
+
+    image_count = int(getattr(image_index, "ntotal", 0))
+    text_count = int(getattr(text_index, "ntotal", 0))
+    if image_count <= 0 or image_count != text_count:
+        raise ValueError("图像和文本索引行数不一致或为空")
+    record_ids = metadata.get("record_ids")
+    if not isinstance(record_ids, list) or len(record_ids) != image_count:
+        raise ValueError("索引记录数与 record_ids 不一致")
+    if any(not isinstance(value, str) or not value for value in record_ids):
+        raise ValueError("record_ids 必须全部为非空字符串")
+    if len(set(record_ids)) != len(record_ids):
+        raise ValueError("record_ids 不能重复")
+    try:
+        item_count = int(metadata.get("item_count"))
+    except (TypeError, ValueError):
+        raise ValueError("索引元数据缺少有效 item_count") from None
+    if item_count != image_count:
+        raise ValueError("索引行数与 item_count 不一致")
+    try:
+        dimension = int(metadata.get("dimension"))
+    except (TypeError, ValueError):
+        raise ValueError("索引元数据缺少有效 dimension") from None
+    if dimension <= 0 or dimension != int(image_index.d) or dimension != int(text_index.d):
+        raise ValueError("索引维度与元数据不一致")
+    for field, path in (("image_index_sha256", image_index_path), ("text_index_sha256", text_index_path)):
+        expected = metadata.get(field)
+        if expected is None:
+            continue
+        if not isinstance(expected, str) or len(expected) != 64:
+            raise ValueError(f"{field} 必须是 64 位 SHA-256")
+        if path is None or sha256_file(path) != expected:
+            raise ValueError(f"{field} 与索引文件不一致")
+
+
 def _write_index(vectors: np.ndarray, target: Path) -> Path:
     index = faiss.IndexFlatIP(vectors.shape[1])
     index.add(vectors)
     serialized = faiss.serialize_index(index)
-    target.write_bytes(serialized.tobytes())
+    _write_serialized_index(target, serialized)
     return target
+
+
+class IncrementalFaissIndex:
+    """逐批追加归一化向量的内积索引。
+
+    分块视觉处理只保留 FAISS 索引对象，不再在每一块执行历史向量的
+    ``np.vstack`` 和重复 ``index.add``。发布时按刷新间隔序列化完整索引，
+    保持现有文件格式和检索接口兼容。
+    """
+
+    def __init__(self) -> None:
+        self._index = None
+        self.dimension: int | None = None
+
+    @property
+    def ntotal(self) -> int:
+        return int(self._index.ntotal) if self._index is not None else 0
+
+    def add(self, vectors: np.ndarray) -> None:
+        values = _normalise_for_faiss(vectors)
+        if self._index is None:
+            self.dimension = int(values.shape[1])
+            self._index = faiss.IndexFlatIP(self.dimension)
+        elif values.shape[1] != self.dimension:
+            raise ValueError(f"向量维度不一致：{values.shape[1]} / {self.dimension}")
+        self._index.add(values)
+
+    def write(self, target: str | Path) -> Path:
+        if self._index is None or self.dimension is None:
+            raise ValueError("索引为空，不能写入")
+        path = Path(target)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        _write_serialized_index(path, faiss.serialize_index(self._index))
+        return path
+
+
+def _write_serialized_index(target: Path, serialized: np.ndarray) -> None:
+    """以替换方式发布 FAISS 文件，避免长任务读取到半写入索引。"""
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(target.suffix + ".tmp")
+    temporary.write_bytes(serialized.tobytes())
+    temporary.replace(target)
 
 
 def _normalise_for_faiss(vectors: np.ndarray) -> np.ndarray:

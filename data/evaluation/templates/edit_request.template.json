@@ -1,0 +1,22 @@
+{
+  "schema_version": "edit-request-annotation-1.0",
+  "data_role": "thesis_evaluation_annotation",
+  "request_id": "oral_001_edit_0001",
+  "video_id": "oral_001",
+  "split": "dev",
+  "instruction": "待填写自然语言剪辑要求",
+  "expected_segments": [
+    {
+      "start_seconds": 30.0,
+      "end_seconds": 42.0,
+      "must_keep_text": "待填写必须保留内容",
+      "must_keep_shot_ids": ["oral_001_shot_0004"]
+    }
+  ],
+  "forbidden_content": [],
+  "subtitle_required": true,
+  "audio_required": true,
+  "target_resolution": "720p",
+  "annotator_id": "annotator_01",
+  "review_status": "double_checked"
+}

@@ -1,0 +1,44 @@
+{
+  "schema_version": "retrieval-query-annotation-0.1",
+  "data_role": "engineering_development_sample",
+  "annotator": "徐凌锋",
+  "created_at": "2026-12-19",
+  "annotation_policy": "人工核对查询语义与镜头内容，相关集合允许包含同一素材的多个镜头",
+  "queries": [
+    {
+      "id": "q001",
+      "query": "求职面试",
+      "relevant": [
+        "multishot_interviews/shot_0001",
+        "multishot_mixed/shot_0001"
+      ],
+      "notes": "两个样本中的第一个镜头均为求职面试场景"
+    },
+    {
+      "id": "q002",
+      "query": "办公室面试",
+      "relevant": [
+        "multishot_interviews/shot_0002"
+      ],
+      "notes": "办公室双人面试镜头"
+    },
+    {
+      "id": "q003",
+      "query": "森林瀑布",
+      "relevant": [
+        "multishot_scenery/shot_0001",
+        "multishot_mixed/shot_0002"
+      ],
+      "notes": "两个样本中的瀑布和森林镜头"
+    },
+    {
+      "id": "q004",
+      "query": "海边日落",
+      "relevant": [
+        "multishot_scenery/shot_0002",
+        "multishot_mixed/shot_0003"
+      ],
+      "notes": "两个样本中的海边日落镜头"
+    }
+  ]
+}

@@ -32,7 +32,7 @@ def create_app(instruction_provider=None):
     from backend.app.domain.models import Subtitle, TaskStatus
     from backend.app.services.media_tools import probe_media
     from backend.app.services.project_pipeline import assign_transcripts_to_shots, new_project, new_video, process_video
-    from backend.app.services.search_pipeline import search_project
+    from backend.app.services.search_pipeline import clip_index_cache_stats, search_project
     from backend.app.services.subtitle_pipeline import records_to_ass, records_to_srt, update_subtitle, validate_subtitles
     from backend.app.services.task_queue import LocalTaskQueue
     from backend.app.storage.project_store import ProjectStore
@@ -70,6 +70,12 @@ def create_app(instruction_provider=None):
             "clip_provider_error": clip_provider_error,
             "instruction_model": instruction_provider.model if instruction_provider else None,
         }
+
+    @app.get("/search/cache")
+    def search_cache_status():
+        """返回进程内检索索引缓存状态，供长任务验收和运维观察。"""
+
+        return clip_index_cache_stats()
 
     def load_project_or_404(project_id: str):
         if not re.fullmatch(r"[a-zA-Z0-9_-]+", project_id):

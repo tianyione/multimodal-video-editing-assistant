@@ -17,6 +17,15 @@ def test_health_and_frontend_are_available():
     assert "音视频剪辑智能助手" in page.text
 
 
+def test_search_cache_status_is_observable():
+    response = client.get("/search/cache")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["entries"] >= 0
+    assert body["limit"] == 16
+    assert body["hits"] >= 0
+
+
 def test_validate_endpoint_returns_issue_details():
     response = client.post(
         "/scripts/validate",
@@ -123,4 +132,3 @@ def test_project_upload_process_shots_and_search_round_trip():
                 shutil.rmtree(path, ignore_errors=True)
             elif path.exists():
                 path.unlink()
-

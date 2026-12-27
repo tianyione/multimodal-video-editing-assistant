@@ -46,8 +46,11 @@ def stream(source, duration, directory, model, lang, publish, stop, size=120, in
     env_python = Path(sys.prefix)/"envs"/"video-assistant-asr"/"python.exe"
     command = ([str(env_python)] if env_python.exists() else
                ["conda", "run", "--no-capture-output", "-n", "video-assistant-asr", "python"])
+    # 分块大小和区间会改变上下文、接缝和输出，必须进入缓存键，避免
+    # 60/120/180 秒实验或用户改参数时误复用另一种分块结果。
     version = stable_hash([sha256_file(source), asr_version(model, lang), sha256_file(worker),
-                           sha256_file(__file__), sha256_file(Path(__file__).with_name("speech_repair.py"))])
+                           sha256_file(__file__), sha256_file(Path(__file__).with_name("speech_repair.py")),
+                           {"first": 30, "size": size, "interval": interval}])
     folder = directory / version
     folder.mkdir(parents=True, exist_ok=True)
     proc = None
@@ -64,17 +67,21 @@ def stream(source, duration, directory, model, lang, publish, stop, size=120, in
                                             env=dict(os.environ, PYTHONUTF8="1", NO_PROXY="localhost,127.0.0.1",
                                                      no_proxy="localhost,127.0.0.1"))
                 audio, tmp = folder/"slice.wav", folder/"raw.json"
-                run_ffmpeg(["-y","-accurate_seek","-ss",str(left),"-t",str(right-left),"-i",str(source),
-                            "-map","0:a:0","-vn","-af","aresample=16000:async=1:first_pts=0",
-                            "-ac","1","-ar","16000",str(audio)])
-                proc.stdin.write(json.dumps([str(audio), str(tmp), lang])+"\n")
-                proc.stdin.flush()
-                if proc.stdout.readline().strip() != "block ready":
-                    raise RuntimeError("隔离语音进程中断，已保留完成的分段")
-                records = json.loads(tmp.read_text(encoding="utf8"))
-                write_json(block, {"records":records, "hash":stable_hash(records)})
-                audio.unlink(missing_ok=True)
-                tmp.unlink(missing_ok=True)
+                try:
+                    run_ffmpeg(["-y","-accurate_seek","-ss",str(left),"-t",str(right-left),"-i",str(source),
+                                "-map","0:a:0","-vn","-af","aresample=16000:async=1:first_pts=0",
+                                "-ac","1","-ar","16000",str(audio)])
+                    proc.stdin.write(json.dumps([str(audio), str(tmp), lang])+"\n")
+                    proc.stdin.flush()
+                    if proc.stdout.readline().strip() != "block ready":
+                        raise RuntimeError("隔离语音进程中断，已保留完成的分段")
+                    records = json.loads(tmp.read_text(encoding="utf8"))
+                    write_json(block, {"records":records, "hash":stable_hash(records)})
+                finally:
+                    # 无论 FFmpeg、隔离进程还是 JSON 解析哪一步失败，都不把临时音频
+                    # 留在长任务目录。已写入的 block JSON 仍可供断点续跑复用。
+                    audio.unlink(missing_ok=True)
+                    tmp.unlink(missing_ok=True)
             cues = split_word_timestamps(global_words(records, left, start, end))
             repairs = [(left+r["start"], left+r["end"]) for r in records if r.get("recovered")]
             for cue in cues:
@@ -83,10 +90,17 @@ def stream(source, duration, directory, model, lang, publish, stop, size=120, in
             publish(start, end, cues)
     finally:
         if proc:
-            proc.stdin.close()
+            try:
+                proc.stdin.close()
+            except (OSError, ValueError):
+                # 子进程提前退出时，关闭管道可能再次抛错，不能覆盖原始失败原因。
+                pass
             try:
                 proc.wait(timeout=8)
             except subprocess.TimeoutExpired:
                 proc.kill()
                 proc.wait()
-            proc.stdout.close()
+            try:
+                proc.stdout.close()
+            except (OSError, ValueError):
+                pass

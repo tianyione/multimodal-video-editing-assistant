@@ -2,10 +2,13 @@
 
 import numpy as np
 import pytest
+import cv2
 from fastapi.testclient import TestClient
 
 from backend.app.domain.models import Project, Shot, Subtitle, TaskStatus, Video
-from backend.app.services.content_selection import confident, dialogue_ranges, duplicate_visual
+from backend.app.services import search_pipeline
+from backend.app.services.content_selection import confident, dialogue_ranges, duplicate_visual, fingerprint
+from backend.app.services.index_pipeline import build_clip_indices
 from backend.app.services.shot_pipeline import merge_boundaries, refine_boundaries
 from backend.app.services.studio_plan import SCENES, parse_instruction
 from backend.app.storage.project_store import ProjectStore
@@ -83,6 +86,46 @@ def test_visual_evidence():
     assert not duplicate_visual((b, np.zeros(5)), prev)
     assert not duplicate_visual((a, np.ones(5)*30), prev)
     assert duplicate_visual((a, np.ones(5)), prev)
+
+
+def test_source_filename_hint_resolves_composite_scene_without_bypassing_score():
+    row = {
+        "description": "蓝色画面，中等细节的连续画面。具体主体和动作需要视觉模型复核。",
+        "visual_check": {"supported": False, "scores": {"beach": 0.245, "sunset": 0.255, "sunrise": 0.265}},
+        "source_hint": "mixkit_sunset_beach_2168.mp4",
+        "clip_score": 0.45,
+        "semantic_score": 0.92,
+    }
+    assert confident(row, "海边日落", SCENES)
+    assert not confident(row, "海边日落火箭", SCENES)
+
+
+def test_fingerprint_reuses_search_index_bundle_cache(tmp_path):
+    class Provider:
+        metadata = {"provider": "test", "dimension": 2, "normalized": True}
+
+        def encode_images(self, paths):
+            return np.asarray([[1.0, 0.0] for _ in paths], dtype="float32")
+
+        def encode_texts(self, texts):
+            return np.asarray([[1.0, 0.0] for _ in texts], dtype="float32")
+
+    frame = tmp_path / "shot.jpg"
+    cv2.imwrite(str(frame), np.zeros((32, 32, 3), dtype=np.uint8))
+    indices = build_clip_indices([str(frame)], ["red scene"], tmp_path / "indices", Provider(), record_ids=["s1"])
+    video = Video("v", "video.mp4", duration_seconds=2, shots=[
+        Shot("s1", 0, 2, representative_frame=str(frame), metadata={"clip_index_row": 0})
+    ], metadata={
+        "clip_image_index_path": indices["image_index_path"],
+        "clip_text_index_path": indices["text_index_path"],
+        "clip_index_metadata_path": indices["metadata_path"],
+    })
+
+    search_pipeline.clear_clip_index_cache(reset_stats=True)
+    assert fingerprint(video, video.shots[0]) is not None
+    assert fingerprint(video, video.shots[0]) is not None
+    stats = search_pipeline.clip_index_cache_stats()
+    assert stats["loads"] == 1 and stats["hits"] == 1
 
 
 @pytest.mark.parametrize("levels,edges,expected", [

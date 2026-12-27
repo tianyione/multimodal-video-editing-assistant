@@ -18,6 +18,14 @@ def test_overlapping_context_owns_only_once():
         dict(word="模式",start=30,end=30.2)]
 
 
+def test_block_sizes_have_distinct_window_layouts():
+    sixty = list(windows(305, size=60))
+    one_twenty = list(windows(305, size=120))
+    one_eighty = list(windows(305, size=180))
+    assert [row[1] for row in sixty] != [row[1] for row in one_twenty]
+    assert [row[1] for row in one_twenty] != [row[1] for row in one_eighty]
+
+
 def test_incremental_pause_resume_and_edit(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "settings", config.Settings(data_root=str(tmp_path)))
     monkeypatch.setenv("VIDEO_ASSISTANT_RUN_ISOLATED_ASR","1")

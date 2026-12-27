@@ -288,4 +288,3 @@ createApp({
     }
   }
 }).mount("#app");
-

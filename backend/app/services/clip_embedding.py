@@ -171,4 +171,3 @@ def build_clip_provider() -> ClipEmbeddingProvider:
         batch_size=max(1, int(os.getenv("VIDEO_ASSISTANT_CLIP_BATCH_SIZE", "8"))),
         checkpoint_path=os.getenv("VIDEO_ASSISTANT_CLIP_CHECKPOINT") or None,
     )
-

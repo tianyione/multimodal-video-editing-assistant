@@ -68,6 +68,9 @@ def install_studio(app, root, store, load_project, load_video, search, queue, lo
         rows = search(project, {"query": query, "top_k": 10000}, provider)["results"]
         add_dialogue(rows, project.videos, query)
         for row in rows:
+            video = next((item for item in project.videos if item.video_id == row.get("video_id")), None)
+            if video:
+                row["source_hint"] = video.metadata.get("original_filename", "")
             row["auto_select"] = confident(row, query, SCENES)
         return rows
 

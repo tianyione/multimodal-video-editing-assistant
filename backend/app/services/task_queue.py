@@ -72,4 +72,3 @@ class LocalTaskQueue:
 
 
 __all__ = ["LocalTaskQueue", "TaskRecord"]
-

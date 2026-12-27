@@ -201,6 +201,10 @@ Vue.createApp({
       try {
         for(;;) {
           const task=await api("/tasks/"+job.task_id);
+          if (id===this.pid && this.analyses[id]) {
+            this.analyses[id].progress = task.progress;
+            this.analyses[id].current_stage = task.current_stage || task.task_type || "处理中";
+          }
           if(id===this.pid) await this.refresh();
           if(task.status==="failed") throw Error(task.error);
           if(task.status==="success") {
@@ -249,6 +253,13 @@ Vue.createApp({
       this.plan.target = null;
       this.saved = this.output = null;
       this.message = "时间轴已修改，请保存版本或重新渲染";
+    },
+    validatePlan() {
+      this.run(async () => {
+        this.message = "正在校验剪辑脚本和时间轴…";
+        this.saved = await api(this.base+"/timeline/inspect", this.plan);
+        this.message = "方案校验通过，可保存版本或渲染成片";
+      });
     },
     inspectPauses() {
       this.run(async () => {

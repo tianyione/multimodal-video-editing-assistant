@@ -1,0 +1,15 @@
+{
+  "schema_version": "shot-annotation-1.0",
+  "data_role": "thesis_evaluation_annotation",
+  "video_id": "oral_001",
+  "shot_id": "oral_001_shot_0001",
+  "start_seconds": 0.0,
+  "end_seconds": 12.48,
+  "boundary_tolerance_frames": 5,
+  "transition_type": "hard_cut",
+  "representative_frame_seconds": 6.24,
+  "annotator_id": "annotator_01",
+  "review_status": "double_checked",
+  "notes": "渐变转场填写 transition_type 和持续帧数"
+}
+

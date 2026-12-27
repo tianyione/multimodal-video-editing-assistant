@@ -1,6 +1,13 @@
 """阶段 0 的轻量骨架检查，不执行模型或媒体处理。"""
 
 from pathlib import Path
+import sys
+
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8")
 
 
 ROOT = Path(__file__).resolve().parents[1]

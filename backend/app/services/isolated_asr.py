@@ -59,4 +59,3 @@ def run_isolated_asr(
     )
     transcript_path = output / "transcript.json"
     return json.loads(transcript_path.read_text(encoding="utf-8"))
-
